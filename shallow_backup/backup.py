@@ -211,7 +211,7 @@ def backup_packages(
     if npm_backup_cmd_success:
         npm_dest_file = f"{backup_path}/npm_list.txt"
         with open(temp_file_path, "r") as temp_file:
-            npm_packages = json.load(temp_file).get("dependencies").keys()
+            npm_packages = json.load(temp_file).get("dependencies", {}).keys()
             if len(npm_packages) >= 1:
                 with open(npm_dest_file, "w") as dest:
                     [dest.write(f"{package}\n") for package in npm_packages]

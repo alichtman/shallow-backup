@@ -57,12 +57,10 @@ def test_backup_survives_missing_package_managers(
     assert list(packages.iterdir()) == []
 
 
-@pytest.mark.xfail(
-    strict=True, reason="BUG: crashes when npm reports no global packages"
-)
 def test_backup_with_no_global_npm_packages(sandbox, packages):
     sandbox.stub("npm", json.dumps({"name": "lib"}))
     backup_packages(str(packages), skip=True)
+    assert not (packages / "npm_list.txt").exists()
 
 
 def test_backup_dry_run_runs_nothing(sandbox, packages, capsys):
