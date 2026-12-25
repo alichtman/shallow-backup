@@ -347,7 +347,12 @@ def check_sync_between_two_computers(tmp_path, bin_dir, timeout=30):
     sync.wait_for("No review needed for the other 4")
     sync.wait_for("3 only changed in the repo")
     sync.wait_for("1 new on this machine")
+    # And what Claude is going to do.
+    sync.wait_for("Claude will be asked to:")
+    sync.wait_for(r"1\. Resolve the conflicts in \.tool/settings")
+    sync.wait_for(r"2\. Check that .* in \.zshrc")
     sync.answer("Start Claude?", "Yes")
+    sync.wait_for("CLAUDE'S REVIEW")
     result = sync.wait_for("What Claude did, and why:|Continuing without")
     assert result[0].startswith("What"), sync.text
     sync.wait_for(r"\.tool/settings: resolved the conflict")

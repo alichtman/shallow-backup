@@ -717,7 +717,7 @@ def print_plan(plan: Plan) -> None:
     if plan.guessed:
         print_yellow_bold(
             f"\nThere's no record of the last sync for {len(plan.guessed)} files, so I "
-            "guessed it from the repo's history. Check the changes carefully."
+            "guessed it from\nthe repo's history. Check the changes carefully."
         )
 
 
@@ -928,11 +928,10 @@ def review_with_ai(repo: DotfilesRepo, plan: Plan, key: str) -> None:
         if not files:
             return
         print_unreviewed(plan, {file.path for file in files} | dict(left_out).keys())
-        print(
-            f"\n{tool.name} opens here. When it's done, exit it to continue the sync."
-        )
+        print_request(tool.name, plan, files)
         if not prompt_yes_no(f"Start {tool.name}?", Fore.GREEN):
             return
+        print_section_header(f"{tool.name.upper()}'S REVIEW", Fore.BLUE)
         worked = ai.launch(tool, directory)
         decisions = ai.read_decisions(directory, files)
     except OSError as err:
@@ -946,6 +945,31 @@ def review_with_ai(repo: DotfilesRepo, plan: Plan, key: str) -> None:
         return
     apply_decisions(repo, plan, files, decisions)
     print_decisions(plan, tool.name)
+
+
+def print_request(tool_name: str, plan: Plan, files: list[ai.ReviewFile]) -> None:
+    """Say what the AI tool is going to be asked to do."""
+
+    def name(paths: list[str], many: str) -> str:
+        return paths[0] if len(paths) == 1 else f"{len(paths)} {many}"
+
+    conflicts = {item.path for item in plan.of_kind(CONFLICT)}
+    to_resolve = [file.path for file in files if file.path in conflicts]
+    to_check = [file.path for file in files if file.path not in conflicts]
+    steps = []
+    if to_resolve:
+        steps.append(f"Resolve the conflicts in {name(to_resolve, 'files')}")
+    if to_check:
+        merged = name(to_check, "merged files")
+        steps.append(f"Check that nothing was lost or contradicts itself in {merged}")
+    steps.append("Explain what it kept from each side, and why")
+    print_blue_bold(f"\n{tool_name} will be asked to:")
+    for number, step in enumerate(steps, 1):
+        print(f"  {number}. {step}")
+    print(
+        f"\nIt works on copies, so nothing changes until you approve it. {tool_name} opens\n"
+        "here, and you can talk to it. Exit it to continue the sync."
+    )
 
 
 def print_unreviewed(plan: Plan, needs_review: set[str]) -> None:
