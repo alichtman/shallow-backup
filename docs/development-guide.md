@@ -21,6 +21,8 @@ $ uv run pytest --cov --cov-report html:code_coverage
 $ open code_coverage/index.html
 ```
 
+`tests/test_packages_e2e.py` installs and uninstalls real packages, so it only runs in CI. It is skipped on your own computer.
+
 Make sure all existing tests pass before opening a PR!
 Also, add any necessary tests for new code.
 
