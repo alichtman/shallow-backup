@@ -62,11 +62,10 @@ def test_reinstall_configs_dry_run(configs, saved_configs):
     assert (configs / "settings.json").read_text() == "settings"
 
 
-@pytest.mark.xfail(
-    strict=True, reason="BUG: copytree refuses to write to a folder that exists"
-)
-def test_reinstall_configs_over_existing_folder(configs, saved_configs):
+def test_reinstall_configs_merges_into_existing_folder(configs, saved_configs):
+    (configs / "folder/local-only").write_text("keep me")
     reinstall_configs_sb(str(saved_configs))
+    assert (configs / "folder/local-only").read_text() == "keep me"
     assert (configs / "folder/snippet").read_text() == "saved snippet"
 
 
