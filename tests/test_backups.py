@@ -70,9 +70,9 @@ class TestBackupMethods:
         config = get_config()
         print(config["dotfiles"])
         for dot in config["dotfiles"]:
-            config["dotfiles"][dot][
-                "backup_condition"
-            ] = "[[ $(uname -s) == 'Made Up OS' ]]"
+            config["dotfiles"][dot]["backup_condition"] = (
+                "[[ $(uname -s) == 'Made Up OS' ]]"
+            )
         write_config(config)
 
         backup_dest_path = os.path.join(BACKUP_DEST_DIR, "dotfiles")

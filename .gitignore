@@ -13,3 +13,5 @@ build/lib
 code_coverage/*
 dist
 .pyre
+.venv
+.ruff_cache

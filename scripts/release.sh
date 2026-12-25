@@ -9,9 +9,9 @@ if [[ ! -d ".git" ]]; then
   exit 1;
 fi
 
-# Check if inside a virtual environment
-if [[ -z "$VIRTUAL_ENV" ]]; then
-  echo 'Must be inside the pipenv virtual environment! Run: pipenv run scripts/release.sh';
+# Check if uv is installed
+if ! command -v uv >/dev/null 2>&1; then
+  echo 'uv is required to cut a release! See https://docs.astral.sh/uv/';
   exit 1;
 fi
 
@@ -28,7 +28,7 @@ if [[ -n $(git status -s) ]]; then
     exit 1;
 fi
 
-SB_VERSION_NO_V="$(python3 -c "from shallow_backup.constants import ProjInfo; print(ProjInfo.VERSION)")"
+SB_VERSION_NO_V="$(uv run --locked python -c "from shallow_backup.constants import ProjInfo; print(ProjInfo.VERSION)")"
 SB_VERSION="v$SB_VERSION_NO_V"
 
 read -r -p "Release shallow-backup $SB_VERSION? Version bump should already be committed and pushed. [y/N] " response
@@ -61,8 +61,8 @@ fi
 
 git tag -a "$SB_VERSION" -m "shallow-backup $SB_VERSION" && git push --tags
 echo "Generating distribution files..."
-rm -rf dist/* && python3 setup.py sdist
+rm -rf dist/* && uv build
 echo "Creating GH release for $SB_VERSION with auto-generated notes..."
 gh release create "$SB_VERSION" dist/shallow_backup-$SB_VERSION_NO_V.tar.gz --generate-notes
 echo "Uploading to pypi..."
-twine upload --repository pypi dist/*
+uvx twine upload --repository pypi dist/*
