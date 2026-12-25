@@ -30,11 +30,7 @@ from .utils import (
 
 
 def find_dotfiles_to_reinstall(dots_path: str) -> list[str]:
-    """
-    Get the full paths of ALL files in the backup that will be reinstalled.
-
-    If .ssh is in the config, that includes all dots_path/.ssh/* files.
-    """
+    """Get the full paths of ALL files to reinstall, including the ones in folders."""
     dotfiles_to_reinstall = []
     for dotfile_path_from_config, options in get_config()[ConfigKeys.DOTFILES].items():
         # Evaluate condition, if specified. Skip if the command doesn't return true.
