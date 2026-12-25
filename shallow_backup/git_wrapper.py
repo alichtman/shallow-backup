@@ -105,20 +105,21 @@ def safe_git_init(dir_path) -> tuple[git.Repo, bool]:
 
 def handle_separate_git_dir_in_dotfiles(dotfiles_path: Path, dry_run: bool = False):
     print_yellow_bold(Messages.CHECKING_FOR_NESTED_REPO)
-    if ".git" in os.listdir(dotfiles_path):
+    # In a dry run, the dotfiles directory might not exist
+    if os.path.exists(os.path.join(dotfiles_path, ".git")):
         dotfiles_repo = git.Repo(dotfiles_path)
         if dotfiles_repo.git.status("--porcelain"):
             print_green_bold(Messages.NESTED_REPO_DIRTY)
+            if dry_run:
+                git_add_all_commit_push(dotfiles_repo, dry_run=True)
+                return
             print_green_bold(Messages.COMMIT_NESTED_REPO_FIRST)
             if prompt_yes_no(
                 Messages.CONFIRM_COMMIT_NESTED_REPO,
                 Fore.YELLOW,
             ):
                 print_green_bold(Messages.ENTERING_NESTED_REPO)
-                git_add_all_commit_push(
-                    dotfiles_repo,
-                    dry_run=dry_run,
-                )
+                git_add_all_commit_push(dotfiles_repo)
                 print_green_bold(Messages.LEAVING_NESTED_REPO)
         else:
             print_green_bold(Messages.NESTED_REPO_CLEAN)
@@ -190,14 +191,17 @@ def install_trufflehog_git_hook(repo: git.Repo):
     subprocess.call("pre-commit install", cwd=repo.working_dir, shell=True)
 
 
-def git_add_all_commit_push(repo: git.Repo, dry_run: bool = False):
+def git_add_all_commit_push(repo: git.Repo | None, dry_run: bool = False):
     """
     Stages all changed files in dir_path and its children folders for commit,
     commits them and pushes to a remote if it's configured.
 
-    :param git.repo repo: The repo
-    :param str message: The commit message
+    :param git.repo repo: The repo. None if a dry run would have created it.
+    :param dry_run: Don't change anything, including the index and the git hooks.
     """
+    if dry_run:
+        print_yellow_bold(Messages.DRY_RUN_COMMIT)
+        return
     install_trufflehog_git_hook(repo)
     if repo.is_dirty(untracked_files=True):
         git_add_all_and_print_status(repo)
@@ -205,9 +209,6 @@ def git_add_all_commit_push(repo: git.Repo, dry_run: bool = False):
             Messages.CONFIRM_COMMIT,
             Fore.YELLOW,
         ):
-            return
-        if dry_run:
-            print_yellow_bold(Messages.DRY_RUN_COMMIT)
             return
         print_yellow_bold(Messages.COMMITTING)
         process = subprocess.run(
