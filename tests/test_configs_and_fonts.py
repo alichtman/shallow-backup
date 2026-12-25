@@ -70,11 +70,6 @@ def test_reinstall_configs_over_existing_folder(configs, saved_configs):
     assert (configs / "folder/snippet").read_text() == "saved snippet"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: shell-quoted paths are passed to Python file functions. This "
-    "breaks every macOS config in '~/Library/Application Support'",
-)
 def test_reinstall_configs_to_path_with_spaces(sandbox):
     support = sandbox.home / "Application Support"
     support.mkdir()
@@ -122,9 +117,6 @@ def test_backup_fonts_without_a_fonts_dir(sandbox, fonts_dir, capsys):
     assert "No fonts directory found" in capsys.readouterr().out
 
 
-@pytest.mark.xfail(
-    strict=True, reason="BUG: fonts with spaces in their names are silently skipped"
-)
 def test_backup_fonts_with_spaces(sandbox, fonts_dir):
     (fonts_dir / "Fira Code.ttf").write_text("font")
     dest = sandbox.backup / "fonts"
@@ -144,9 +136,6 @@ def test_reinstall_fonts(sandbox, fonts_dir):
     assert (fonts_dir / "a.ttf").read_text() == "font"
 
 
-@pytest.mark.xfail(
-    strict=True, reason="BUG: fonts with spaces in their names crash the reinstall"
-)
 def test_reinstall_fonts_with_spaces(sandbox, fonts_dir):
     saved = sandbox.backup / "fonts"
     saved.mkdir()
