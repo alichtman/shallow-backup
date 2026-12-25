@@ -80,18 +80,54 @@ def test_backup_copies_in_parallel(
         assert path.read_text() == name
 
 
-def test_backup_continues_after_a_folder_fails(sandbox, dots, capsys):
-    """.config can't be copied, since backing up .config/tool creates it first."""
-    (sandbox.home / ".config" / "tool").mkdir(parents=True)
-    (sandbox.home / ".config" / "tool" / "file").write_text("tool")
+def test_backup_continues_after_a_folder_fails(sandbox, dots, monkeypatch, capsys):
+    def fail(*_, **__):
+        raise PermissionError(13, "denied")
+
+    (sandbox.home / ".ssh").mkdir()
     (sandbox.home / ".zshenv").write_text("zsh")
-    sandbox.write_config(dotfiles={".config": {}, ".config/tool": {}, ".zshenv": {}})
+    sandbox.write_config(dotfiles={".ssh": {}, ".zshenv": {}})
+    monkeypatch.setattr("shallow_backup.utils.copytree", fail)
 
     backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
 
     assert "Error copying:" in capsys.readouterr().out
-    assert (dots / ".config" / "tool" / "file").read_text() == "tool"
     assert (dots / ".zshenv").read_text() == "zsh"
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        [".config", ".config/tool", ".config/tool/file", ".config/other"],
+        [".config/tool/file", ".config/tool", ".config"],
+        [".config/"],
+    ],
+)
+def test_backup_folder_and_paths_inside_it(sandbox, dots, capsys, paths):
+    tool = sandbox.home / ".config" / "tool"
+    tool.mkdir(parents=True)
+    (tool / "file").write_text("tool")
+    (sandbox.home / ".config" / "other").write_text("other")
+    sandbox.write_config(dotfiles={path: {} for path in paths})
+
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+
+    assert "Error copying:" not in capsys.readouterr().out
+    assert (dots / ".config" / "tool" / "file").read_text() == "tool"
+    assert (dots / ".config" / "other").read_text() == "other"
+
+
+def test_backup_path_inside_an_excluded_folder(sandbox, dots):
+    """.cache is never copied, but a path inside it can still be asked for."""
+    (sandbox.home / ".cache" / "tool").mkdir(parents=True)
+    (sandbox.home / ".cache" / "tool" / "file").write_text("tool")
+    (sandbox.home / ".cache" / "junk").write_text("junk")
+    sandbox.write_config(dotfiles={".cache": {}, ".cache/tool": {}})
+
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+
+    assert (dots / ".cache" / "tool" / "file").read_text() == "tool"
+    assert not (dots / ".cache" / "junk").exists()
 
 
 def test_backup_dry_run(sandbox, dots, capsys):
