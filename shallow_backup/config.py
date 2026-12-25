@@ -6,10 +6,14 @@ import sys
 from functools import lru_cache
 from os import chmod, environ, path
 
-from .compatibility import *
+from .compatibility import get_config_paths
 from .constants import ProjInfo
 from .messages import Messages
-from .printing import *
+from .printing import (
+    print_path_blue,
+    print_path_red,
+    print_red_bold,
+)
 from .utils import safe_mkdir, strip_home
 
 

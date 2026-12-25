@@ -48,14 +48,14 @@ shallow_backup/
 ├── __main__.py        # CLI entry point (Click command)
 ├── backup.py          # backup_dotfiles(), backup_configs(), backup_packages(), backup_fonts()
 ├── reinstall.py       # reinstall_dotfiles(), reinstall_configs(), reinstall_packages(), reinstall_fonts()
-├── config.py          # JSON config file management (load, write, defaults), ConfigKeys class
+├── config.py          # JSON config file (load, write, defaults), ConfigKeys
 ├── sync.py            # --sync-dots: three-way merge of installed dotfiles and the repo
 ├── ai.py              # Optional AI review for --sync-dots (claude, codex, muse)
 ├── git_wrapper.py     # Git init, commit, push, trufflehog hook installation
 ├── utils.py           # Shell commands, file ops, path helpers, condition evaluation
 ├── prompts.py         # Interactive menus (inquirer-based)
 ├── printing.py        # Colored terminal output helpers
-├── messages.py        # Messages class: text shown to the user, except menu options and --help
+├── messages.py        # Messages class: text shown to the user
 ├── constants.py       # ProjInfo class (version, author, URLs, ASCII logo)
 ├── compatibility.py   # OS-specific paths (macOS vs Linux)
 └── upgrade.py         # Config version compatibility checking

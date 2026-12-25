@@ -2,13 +2,28 @@ import os
 import readline  # noqa: F401 - imported to support arrow key navigation during input
 
 import inquirer
+from colorama import Fore, Style
 
-from .config import *
+from .config import (
+    ConfigKeys,
+    add_dot_path_to_config,
+    get_config,
+    write_config,
+)
 from .git_wrapper import git_set_remote, move_git_repo
 from .messages import Messages
-from .printing import *
-from .utils import *
-from .utils import check_if_path_is_valid_dir
+from .printing import (
+    print_blue_bold,
+    print_green_bold,
+    print_path_blue,
+    print_red_bold,
+    prompt_yes_no,
+)
+from .utils import (
+    check_if_path_is_valid_dir,
+    expand_to_abs_path,
+    mkdir_warn_overwrite,
+)
 
 
 def path_update_prompt(config):

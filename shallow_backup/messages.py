@@ -302,13 +302,13 @@ class Messages:
     AI_CONTINUING_NOT_INSTALLED = (
         "\n{tool} isn't installed here. Continuing without AI."
     )
-    AI_SECRET_SCAN_FAILED = (
+    AI_SCAN_FAILED = (
         "\nCouldn't check the files for secrets with trufflehog. Continuing without AI."
     )
-    AI_SECRET_IN_COMMIT_MESSAGES = (
+    AI_COMMIT_MESSAGES_NOT_SENT = (
         "\nThe commit messages may contain a secret, so they're not sent to {tool}."
     )
-    AI_LEFT_OUT_SECRET = "may contain a secret"
+    AI_LEFT_OUT_BY_SCAN = "may contain a secret"
     AI_CAN_REVIEW = "\n{tool} can review {count} of {total} changes:"
     AI_NOT_SENT = "\nNot sent to it, so check these yourself:"
     AI_CONFIRM_START = "Start {tool}?"

@@ -3,15 +3,36 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shlex import quote
-from shutil import copyfile
+from shutil import copyfile, copytree
 
 from colorama import Fore
 
-from .compatibility import *
+from .compatibility import (
+    get_applications_dir,
+    get_fonts_dir,
+)
 from .config import ConfigKeys, get_config
 from .messages import Messages
-from .printing import *
-from .utils import *
+from .printing import (
+    print_blue,
+    print_blue_bold,
+    print_dry_run_copy_info,
+    print_pkg_mgr_backup,
+    print_red,
+    print_section_header,
+    print_yellow,
+    print_yellow_bold,
+)
+from .utils import (
+    copy_dir_if_valid,
+    copyfile_with_exception_handler,
+    evaluate_condition,
+    is_excluded_dir,
+    overwrite_dir_prompt_if_needed,
+    run_cmd,
+    safe_mkdir,
+    write_cmd_stdout,
+)
 
 
 def backup_dotfiles(

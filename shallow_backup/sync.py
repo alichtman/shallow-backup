@@ -902,18 +902,18 @@ def review_with_ai(repo: DotfilesRepo, plan: Plan, key: str) -> None:
         ai.write_review(directory, files)
         secrets = ai.find_secrets(directory, files)
         if secrets is None:
-            print_yellow_bold(Messages.AI_SECRET_SCAN_FAILED)
+            print_yellow_bold(Messages.AI_SCAN_FAILED)
             return
         if secrets:
             if ai.BRIEF_NAME in secrets:
                 secrets.remove(ai.BRIEF_NAME)
                 print_yellow_bold(
-                    Messages.AI_SECRET_IN_COMMIT_MESSAGES.format(tool=tool.name)
+                    Messages.AI_COMMIT_MESSAGES_NOT_SENT.format(tool=tool.name)
                 )
                 for file in files:
                     file.history = []
             left_out += [
-                (path, Messages.AI_LEFT_OUT_SECRET) for path in sorted(secrets)
+                (path, Messages.AI_LEFT_OUT_BY_SCAN) for path in sorted(secrets)
             ]
             files = [file for file in files if file.path not in secrets]
             ai.write_review(directory, files)

@@ -17,6 +17,7 @@ from .config import (
     add_dot_path_to_config,
     check_insecure_config_permissions,
     delete_config_file,
+    edit_config,
     get_config,
     safe_create_config,
     write_config,
@@ -29,16 +30,19 @@ from .git_wrapper import (
     safe_git_init,
 )
 from .messages import Messages
-from .printing import print_path_blue, print_red_bold, print_version_info
+from .printing import (
+    print_path_blue,
+    print_red_bold,
+    print_version_info,
+    prompt_yes_no,
+    splash_screen,
+)
 from .prompts import (
     add_to_config_prompt,
-    edit_config,
     git_url_prompt,
     main_menu_prompt,
     path_update_prompt,
-    prompt_yes_no,
     remove_from_config_prompt,
-    splash_screen,
 )
 from .reinstall import (
     reinstall_all,
