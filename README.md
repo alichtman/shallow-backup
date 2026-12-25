@@ -17,7 +17,8 @@ I use it to manage [my dotfiles](https://github.com/alichtman/dotfiles).
 - [Why?](#why)
 - [Installation](#installation)
   - [Method 1: <a href="https://pypi.org/project/shallow-backup/" rel="nofollow">pipx</a>](#method-1-pipx)
-  - [Method 2: Install From Source](#method-2-install-from-source)
+  - [Method 2: `uv`](#method-2-uv)
+  - [Method 3: Install From Source](#method-3-install-from-source)
 - [Dependencies](#dependencies)
 - [Usage](#usage)
 - [Recipes](#recipes)
@@ -60,12 +61,18 @@ I wanted a tool that allows you to:
 $ pipx install shallow-backup
 ```
 
-#### Method 2: Install From Source
+#### Method 2: [`uv`](https://docs.astral.sh/uv/)
+
+```bash
+$ uv tool install shallow-backup
+```
+
+#### Method 3: Install From Source
 
 ```bash
 $ git clone https://www.github.com/alichtman/shallow-backup.git
 $ cd shallow-backup
-$ pip3 install .
+$ uv tool install .
 ```
 
 ### Dependencies

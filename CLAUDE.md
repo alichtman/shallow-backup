@@ -6,40 +6,40 @@
 
 ## Quick Reference
 
-Commands sourced from `docs/development-guide.md` and verified against `Pipfile` / `setup.py`. All commands below run inside `pipenv shell` or prefixed with `pipenv run`.
+Commands sourced from `docs/development-guide.md` and verified against `pyproject.toml`. Dependencies are managed with `uv` and locked in `uv.lock`.
 
 ```bash
 # Dev environment setup (docs/development-guide.md)
-pipenv shell
-pipenv install --dev
+uv sync
 
 # Run from source
-python3 -m shallow_backup
-
-# Install as editable package
-pip install -e .
+uv run python -m shallow_backup
 
 # Run tests
-pytest
+uv run pytest
+
+# Lint and format
+uv run ruff check --fix
+uv run ruff format
 
 # Run tests with coverage (note: some tests may fail with coverage — see docs/development-guide.md)
-py.test --cov --cov-report html:code_coverage
+uv run pytest --cov --cov-report html:code_coverage
 
 # Interactive mode
-shallow-backup
+uv run shallow-backup
 
 # Full backup
-shallow-backup --backup-all
+uv run shallow-backup --backup-all
 
 # Dry run
-shallow-backup --dry-run
+uv run shallow-backup --dry-run
 ```
 
 ## Architecture
 
 ### Entry Point
 
-`shallow_backup/__main__.py` — Click-based CLI. All flags map to backup/reinstall operations or config management. Entry point registered in `setup.py` as `shallow-backup=shallow_backup.__main__:cli`.
+`shallow_backup/__main__.py` — Click-based CLI. All flags map to backup/reinstall operations or config management. Entry point registered in `pyproject.toml` as `shallow-backup=shallow_backup.__main__:cli`.
 
 ### Module Map
 
@@ -99,7 +99,7 @@ Key fields: `backup_path`, `dotfiles` (with optional conditions), `config_mappin
 ## Code Style
 
 - **Indentation:** Tabs (width 4). PRs with indentation changes will not be merged.
-- **Formatter:** Black (enforced via GitHub Actions)
+- **Linter/Formatter:** Ruff (enforced via GitHub Actions)
 - **Style:** PEP8 generally, but readability > strict compliance
 - **Files:** Must end with a newline
 

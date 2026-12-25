@@ -1,24 +1,27 @@
+from __future__ import annotations
+
 import os
-import sys
-from colorama import Fore
-import subprocess as sp
-from shlex import split
 import shutil
-from shutil import rmtree, copytree, copyfile
+import subprocess as sp
+import sys
 from pathlib import Path
 from re import fullmatch
-from typing import Union, List
+from shlex import split
+from shutil import copyfile, copytree, rmtree
+
+from colorama import Fore
+
 from .printing import (
-    print_path_red,
-    print_red_bold,
-    print_path_blue,
-    print_red,
     print_blue,
+    print_path_blue,
+    print_path_red,
+    print_red,
+    print_red_bold,
     prompt_yes_no,
 )
 
 
-def run_cmd(command: Union[str, List]):
+def run_cmd(command: str | list):
     """
     Wrapper on subprocess.run to handle shell commands as either a list of args
     or a single string.
@@ -41,6 +44,7 @@ def run_cmd(command: Union[str, List]):
             stdout=sp.PIPE,
             stdin=output.stdout if output else None,
             stderr=sp.DEVNULL,
+            check=False,
         )
     except (FileNotFoundError, NotADirectoryError):
         # If package manager is missing
@@ -125,12 +129,8 @@ def mkdir_overwrite(path):
         for file in os.listdir(path):
             full_path = os.path.join(path, file)
             # Allow dotfiles to be a sub-repo, and protect img folder.
-            if (
-                full_path.endswith(".git")
-                or full_path.endswith(".gitignore")
-                or full_path.endswith("README.md")
-                or full_path.endswith("img")
-                or full_path.endswith(".pre-commit-config.yaml")
+            if full_path.endswith(
+                (".git", ".gitignore", "README.md", "img", ".pre-commit-config.yaml")
             ):
                 continue
 
@@ -181,7 +181,7 @@ def overwrite_dir_prompt_if_needed(path: str, no_confirm: bool):
 def exit_if_dir_is_empty(backup_path: str, backup_type: str):
     """Exit if the backup_path is not a directory or contains no files."""
     if not os.path.isdir(backup_path) or not os.listdir(backup_path):
-        print_red_bold("No {} backup found.".format(backup_type))
+        print_red_bold(f"No {backup_type} backup found.")
         sys.exit(1)
 
 
@@ -191,7 +191,7 @@ def destroy_backup_dir(backup_path):
         print_path_red("Deleting backup directory:", backup_path)
         rmtree(backup_path)
     except OSError as e:
-        print_red_bold("Error: {} - {}".format(e.filename, e.strerror))
+        print_red_bold(f"Error: {e.filename} - {e.strerror}")
 
 
 def get_abs_path_subfiles(directory: str) -> list:
@@ -209,7 +209,7 @@ def get_abs_path_subfiles(directory: str) -> list:
 def copyfile_with_exception_handler(src, dst):
     try:
         copyfile(src, dst)
-    except Exception:
+    except OSError:
         print_path_red("Error copying:", src)
         print_red(" -> This may mean you have an error in your config.")
 

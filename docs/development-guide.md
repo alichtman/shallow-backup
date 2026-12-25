@@ -3,22 +3,21 @@
 ### Running the code
 
 ```bash
-$ pipenv shell
-$ pipenv install --dev
-$ python3 -m shallow_backup
+$ uv sync
+$ uv run shallow-backup
 ```
 
 ### Testing
 
 ```bash
-$ pytest
+$ uv run pytest
 
 ####
 # Code Coverage
 # NOTE: This makes some tests fail -- not sure why. Just ignore those for now.
 ####
 
-$ py.test --cov --cov-report html:code_coverage
+$ uv run pytest --cov --cov-report html:code_coverage
 $ open code_coverage/index.html
 ```
 
@@ -57,6 +56,13 @@ index 7edcb5c3..13b949c4 100644
 And then run `scripts/release.sh` from the project root.
 
 ### Code Style
+
+Linting and formatting are handled by [`ruff`](https://docs.astral.sh/ruff/), and enforced in CI:
+
+```bash
+$ uv run ruff check --fix
+$ uv run ruff format
+```
 
 You should follow the code style already established in the code base.
 

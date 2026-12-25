@@ -1,13 +1,15 @@
 import os
 import sys
+
 import pytest
+
 from .testing_utility_functions import (
-    clean_up_dirs_and_env_vars,
     BACKUP_DEST_DIR,
     FAKE_HOME_DIR,
+    clean_up_dirs_and_env_vars,
+    create_config_for_test,
     create_dir_overwrite,
     setup_env_vars,
-    create_config_for_test,
 )
 
 sys.path.insert(0, "../shallow_backup")

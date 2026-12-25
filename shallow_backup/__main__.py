@@ -54,7 +54,7 @@ from .utils import (
 
 
 # custom help options
-@click.command(context_settings=dict(help_option_names=["-h", "-help", "--help"]))
+@click.command(context_settings={"help_option_names": ["-h", "-help", "--help"]})
 @click.option(
     "--add-dot", default=None, help="Add a dotfile or dotfolder to config by path."
 )
@@ -356,9 +356,7 @@ def cli(
             elif action.startswith("remove"):
                 remove_from_config_prompt()
         elif action == "destroy":
-            if prompt_yes_no(
-                "Erase backup directory: {}?".format(backup_home_path), Fore.RED
-            ):
+            if prompt_yes_no(f"Erase backup directory: {backup_home_path}?", Fore.RED):
                 destroy_backup_dir(backup_home_path)
             else:
                 print_red_bold(

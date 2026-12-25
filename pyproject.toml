@@ -1,0 +1,72 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "shallow-backup"
+description = "Easily create lightweight backups of installed packages, dotfiles, and more."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Aaron Lichtman", email = "aaronlichtman@gmail.com" }]
+requires-python = ">=3.9"
+dynamic = ["version"]
+keywords = [
+    "backup",
+    "documentation",
+    "system",
+    "dotfiles",
+    "install",
+    "list",
+    "configuration",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: MacOS X",
+    "Intended Audience :: Developers",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: System Administrators",
+    "Topic :: System :: Installation/Setup",
+    "Topic :: System :: Archiving :: Backup",
+    "Topic :: System :: Operating System",
+    "Topic :: Documentation",
+    "Topic :: Utilities",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Unix",
+    "Natural Language :: English",
+    "Programming Language :: Python :: 3",
+]
+dependencies = [
+    "click>=7.0",
+    "colorama>=0.4.3",
+    "gitpython>=3.1.32",
+    "inquirer>=2.6.3",
+]
+
+[project.urls]
+Homepage = "https://github.com/alichtman/shallow-backup"
+"Bug Reports" = "https://github.com/alichtman/shallow-backup/issues"
+Donations = "https://www.patreon.com/alichtman"
+
+[project.scripts]
+shallow-backup = "shallow_backup.__main__:cli"
+
+[dependency-groups]
+dev = [
+    "better-exceptions>=0.3.3",
+    "pytest>=5.4.1",
+    "pytest-cov>=2.8.1",
+    "ruff>=0.17.8",
+]
+
+# The version lives in ProjInfo, which the CLI and scripts/release.sh also read.
+[tool.hatch.version]
+path = "shallow_backup/constants.py"
+pattern = '^\s+VERSION = "(?P<version>[^"]+)"'
+
+[tool.hatch.build.targets.wheel]
+packages = ["shallow_backup"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/shallow_backup", "/tests", "/CHANGELOG.md"]

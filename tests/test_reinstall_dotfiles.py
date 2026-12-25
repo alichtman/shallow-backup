@@ -1,9 +1,10 @@
 import os
 import sys
+
 from .testing_utility_functions import (
     FAKE_HOME_DIR,
-    setup_dirs_and_env_vars_and_create_config,
     clean_up_dirs_and_env_vars,
+    setup_dirs_and_env_vars_and_create_config,
 )
 
 sys.path.insert(0, "../shallow_backup")

@@ -1,7 +1,8 @@
 import sys
+
 from .config import get_config
-from .printing import print_red_bold, print_red
 from .constants import ProjInfo
+from .printing import print_red, print_red_bold
 
 
 def check_if_config_upgrade_needed():

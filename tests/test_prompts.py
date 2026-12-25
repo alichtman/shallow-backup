@@ -26,7 +26,7 @@ def test_prompt_yes_no(answer):
 def test_main_menu(answer):
     answer(" Back up all", None)
     assert main_menu_prompt() == "back up all"
-    with pytest.raises(Exception, match="Invalid choice"):
+    with pytest.raises(ValueError, match="Invalid choice"):
         main_menu_prompt()
 
 

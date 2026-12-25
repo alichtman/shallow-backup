@@ -1,13 +1,14 @@
-import os
-import sys
 import json
+import os
 import stat
-from os import path, environ, chmod
-from .printing import *
-from .compatibility import *
-from .utils import safe_mkdir, strip_home
-from .constants import ProjInfo
+import sys
 from functools import lru_cache
+from os import chmod, environ, path
+
+from .compatibility import *
+from .constants import ProjInfo
+from .printing import *
+from .utils import safe_mkdir, strip_home
 
 
 def get_xdg_config_path() -> str:

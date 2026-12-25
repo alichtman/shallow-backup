@@ -1,5 +1,6 @@
 import os
 import sys
+
 from .testing_utility_functions import (
     BACKUP_DEST_DIR,
     FAKE_HOME_DIR,
@@ -8,7 +9,7 @@ from .testing_utility_functions import (
 )
 
 sys.path.insert(0, "../shallow_backup")
-from shallow_backup.git_wrapper import move_git_repo, safe_git_init, create_gitignore
+from shallow_backup.git_wrapper import create_gitignore, move_git_repo, safe_git_init
 
 
 class TestGitFolderCopying:
