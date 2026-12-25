@@ -13,6 +13,7 @@ from shallow_backup.config import (
     check_insecure_config_permissions,
     get_config,
     get_config_path,
+    write_config,
 )
 from shallow_backup.utils import strip_home
 
@@ -55,3 +56,11 @@ class TestConfigMethods:
     def test_secure_config_created_by_default(self):
         print(f"Testing config path: {get_config_path()}")
         assert not check_insecure_config_permissions()
+
+
+def test_write_config_keeps_the_formatting(tmp_path, monkeypatch):
+    config = tmp_path / "config.json"
+    monkeypatch.setattr("shallow_backup.config.get_config_path", lambda: str(config))
+    config.write_text('{\n  "a": 1\n}\n')
+    write_config({"a": 1, "b": 2})
+    assert config.read_text() == '{\n  "a": 1,\n  "b": 2\n}\n'
