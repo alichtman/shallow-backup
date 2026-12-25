@@ -51,6 +51,10 @@ def backup_dotfiles(
         if not condition_success:
             continue
 
+        # Drop trailing slashes, which would make the parent of the destination the
+        # destination itself.
+        dotfile_path_from_config = os.path.normpath(dotfile_path_from_config)
+
         # If a file path in the config starts with /, it's a full path like /etc/ssh/
         if dotfile_path_from_config.startswith("/"):
             installed_dotfile_path = dotfile_path_from_config
@@ -64,6 +68,18 @@ def backup_dotfiles(
                 backup_dest_path, dotfile_path_from_config
             )
             dot_path_pairs.append((installed_dotfile_path, backup_dotfile_path))
+
+    # Copying a folder also copies everything in it, so skip paths inside other folders
+    copied_folders = {
+        Path(dest)
+        for source, dest in dot_path_pairs
+        if os.path.isdir(source) and not is_excluded_dir(source)
+    }
+    dot_path_pairs = [
+        (source, dest)
+        for source, dest in dot_path_pairs
+        if copied_folders.isdisjoint(Path(dest).parents)
+    ]
 
     # Separate dotfiles and dotfolders
     dotfolder_pairs = []

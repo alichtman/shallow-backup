@@ -213,13 +213,16 @@ def copyfile_with_exception_handler(src, dst):
         print_red(" -> This may mean you have an error in your config.")
 
 
+def is_excluded_dir(path) -> bool:
+    """Returns True for directories that should never be backed up."""
+    return Path(path).name in {".Trash", ".npm", ".cache", ".rvm"}
+
+
 def copy_dir_if_valid(source_dir, backup_path):
     """
-    Copy dir from source_dir to backup_path. Skips copying if any of the
-    'invalid' directories appear anywhere in the source_dir path.
+    Copy dir from source_dir to backup_path, unless source_dir is an excluded directory.
     """
-    invalid = {".Trash", ".npm", ".cache", ".rvm"}
-    if invalid.intersection(set(os.path.split(source_dir))) != set():
+    if is_excluded_dir(source_dir):
         return
     try:
         copytree(source_dir, backup_path, symlinks=False)
