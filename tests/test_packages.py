@@ -7,7 +7,7 @@ import pytest
 from colorama import Fore
 
 from shallow_backup.backup import backup_packages
-from shallow_backup.reinstall import reinstall_packages_sb
+from shallow_backup.reinstall import reinstall_packages
 
 MANAGERS = ["brew", "gem", "cargo", "pip", "pip3", "npm", "code", "port"]
 
@@ -113,7 +113,7 @@ def saved_packages(packages):
 
 
 def test_reinstall_runs_each_package_manager(sandbox, saved_packages, capsys):
-    reinstall_packages_sb(str(saved_packages))
+    reinstall_packages(str(saved_packages))
 
     assert sorted(sandbox.calls()) == sorted(
         [
@@ -144,7 +144,7 @@ def test_reinstall_prints_errors_per_package_manager(sandbox, saved_packages, ca
     sandbox.stub("gem", stderr="just a warning\n")
     sandbox.stub("code", stdout="progress\n", stderr="bad\nextension\n", exit_code=1)
 
-    reinstall_packages_sb(str(saved_packages))
+    reinstall_packages(str(saved_packages))
 
     assert failure_summary(capsys).strip() == (
         f"""brew
@@ -165,7 +165,7 @@ vscode
 
 def test_reinstall_shortens_long_errors(sandbox, saved_packages, capsys):
     sandbox.stub("cargo", stderr="".join(f"line {i}\n" for i in range(50)), exit_code=1)
-    reinstall_packages_sb(str(saved_packages))
+    reinstall_packages(str(saved_packages))
     summary = failure_summary(capsys)
     assert "(30 earlier lines hidden)" in summary
     assert "line 29\n" not in summary
@@ -177,7 +177,7 @@ def test_reinstall_reports_missing_package_managers(
     saved_packages, monkeypatch, capsys
 ):
     monkeypatch.setattr("shallow_backup.reinstall.run_cmd", lambda _: None)
-    reinstall_packages_sb(str(saved_packages))
+    reinstall_packages(str(saved_packages))
     summary = failure_summary(capsys)
     # Reported once per package manager, not once per package
     assert summary.count("Command not found") == 7
@@ -200,7 +200,7 @@ def test_reinstall_order(saved_packages, monkeypatch):
         events.append(("end", manager))
 
     monkeypatch.setattr("shallow_backup.reinstall.run_cmd", fake_run_cmd)
-    reinstall_packages_sb(str(saved_packages))
+    reinstall_packages(str(saved_packages))
 
     assert events[:2] == [("start", "brew"), ("end", "brew")]
     assert events.index(("end", "pip")) < events.index(("start", "pip3"))
@@ -208,7 +208,7 @@ def test_reinstall_order(saved_packages, monkeypatch):
 
 
 def test_reinstall_dry_run_runs_nothing(sandbox, saved_packages, capsys):
-    reinstall_packages_sb(str(saved_packages), dry_run=True, verbose=True)
+    reinstall_packages(str(saved_packages), dry_run=True, verbose=True)
 
     assert sandbox.calls() == []
     assert "xargs npm install -g" in capsys.readouterr().out
@@ -216,7 +216,7 @@ def test_reinstall_dry_run_runs_nothing(sandbox, saved_packages, capsys):
 
 def test_reinstall_exits_without_a_backup(packages):
     with pytest.raises(SystemExit) as error:
-        reinstall_packages_sb(str(packages))
+        reinstall_packages(str(packages))
     assert error.value.code == 1
 
 
@@ -228,7 +228,7 @@ def test_commands_quote_paths_with_spaces(sandbox, saved_packages, monkeypatch):
         arguments.extend(shlex.split(command))
 
     monkeypatch.setattr("shallow_backup.reinstall.run_cmd", record)
-    reinstall_packages_sb(str(path))
+    reinstall_packages(str(path))
     for manager in ("brew", "pip", "pip3", "npm"):
         assert f"{path}/{manager}_list.txt" in arguments
 

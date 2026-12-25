@@ -5,6 +5,7 @@ import inquirer
 
 from .config import *
 from .git_wrapper import git_set_remote, move_git_repo
+from .messages import Messages
 from .printing import *
 from .utils import *
 from .utils import check_if_path_is_valid_dir
@@ -15,22 +16,20 @@ def path_update_prompt(config):
     Ask user if they'd like to update the backup path or not.
     If yes, update. If no... don't.
     """
-    current_path = config["backup_path"]
-    print_path_blue("Current shallow-backup path:", current_path)
-    if prompt_yes_no(
-        "Would you like to move this somewhere else?", Fore.GREEN, invert=True
-    ):
+    current_path = config[ConfigKeys.BACKUP_PATH]
+    print_path_blue(Messages.CURRENT_BACKUP_PATH, current_path)
+    if prompt_yes_no(Messages.CONFIRM_MOVE_BACKUP, Fore.GREEN, invert=True):
         while True:
-            print_green_bold("Enter relative or absolute path:")
+            print_green_bold(Messages.ENTER_BACKUP_PATH)
             abs_path = expand_to_abs_path(input())
 
             if not check_if_path_is_valid_dir(abs_path):
                 continue
 
-            print_path_blue("\nUpdating shallow-backup path to:", abs_path)
+            print_path_blue(Messages.UPDATING_BACKUP_PATH, abs_path)
             mkdir_warn_overwrite(abs_path)
             move_git_repo(expand_to_abs_path(current_path), abs_path)
-            config["backup_path"] = abs_path
+            config[ConfigKeys.BACKUP_PATH] = abs_path
             write_config(config)
             return
 
@@ -40,13 +39,9 @@ def git_url_prompt(repo):
     Ask user if they'd like to add a remote URL to their git repo.
     If yes, do it.
     """
-    print_red_bold(
-        "WARNING: If you back up to a public remote, make sure no sensitive files are included by modifying the .gitignore."
-    )
-    if prompt_yes_no(
-        "Would you like to set a remote URL for this git repo?", Fore.GREEN
-    ):
-        print_green_bold("Enter URL:")
+    print_red_bold(Messages.PUBLIC_REMOTE_WARNING)
+    if prompt_yes_no(Messages.CONFIRM_SET_REMOTE, Fore.GREEN):
+        print_green_bold(Messages.ENTER_URL)
         remote_url = input()
         git_set_remote(repo, remote_url)
 
@@ -61,7 +56,7 @@ def add_to_config_prompt():
             "choice",
             message=Fore.GREEN
             + Style.BRIGHT
-            + "Which section would you like to add this to?"
+            + Messages.CHOOSE_SECTION_TO_ADD_TO
             + Fore.BLUE,
             choices=[
                 " Dots",
@@ -75,19 +70,19 @@ def add_to_config_prompt():
 
     # Prompt until we get a valid path.
     while True:
-        print_green_bold(f"Enter a path to add to {section}:")
+        print_green_bold(Messages.ENTER_PATH_TO_ADD.format(section=section))
         expanded_path = expand_to_abs_path(input())
         split_path = expanded_path.split("/")
 
         # Check if path exists.
         if not os.path.exists(expanded_path):
-            print_red_bold(f"ERR: {expanded_path} doesn't exist.")
+            print_red_bold(Messages.PATH_DOES_NOT_EXIST.format(path=expanded_path))
             continue
 
         if section == "dots":
             # Make sure it's actually a dotfile
             if split_path[-1][0] != ".":
-                print_red_bold("ERR: Not a dotfile.")
+                print_red_bold(Messages.NOT_A_DOTFILE)
                 continue
 
             config = add_dot_path_to_config(config, expanded_path)
@@ -96,11 +91,11 @@ def add_to_config_prompt():
 
         elif section == "configs":
             # Prompt for folder name
-            print_green_bold("Enter a name for this config:")
+            print_green_bold(Messages.ENTER_CONFIG_NAME)
             dir_name = input()
-            config_key = "config_mapping"
+            config_key = ConfigKeys.CONFIG_MAPPING
             to_add_to_cfg = (expanded_path, dir_name)
-            print_blue_bold(f"Adding {expanded_path} to config backup.")
+            print_blue_bold(Messages.ADDING_CONFIG.format(path=expanded_path))
 
             # Get dictionary of {path_to_backup: dest, ...}
             config_path_dict = config[config_key]
@@ -122,7 +117,7 @@ def remove_from_config_prompt():
             "choice",
             message=Fore.GREEN
             + Style.BRIGHT
-            + "Which section would you like to remove a path from?"
+            + Messages.CHOOSE_SECTION_TO_REMOVE_FROM
             + Fore.BLUE,
             choices=[" Dotfiles", " Configs"],
         )
@@ -131,16 +126,19 @@ def remove_from_config_prompt():
     config = get_config()
     section = inquirer.prompt(section_prompt).get("choice").strip().lower()
     if section == "configs":
-        section = "config_mapping"
+        section = ConfigKeys.CONFIG_MAPPING
     path_prompt = [
         inquirer.List(
             "choice",
-            message=Fore.GREEN + Style.BRIGHT + "Select a path to remove." + Fore.BLUE,
+            message=Fore.GREEN
+            + Style.BRIGHT
+            + Messages.CHOOSE_PATH_TO_REMOVE
+            + Fore.BLUE,
             choices=list(config[section]),
         )
     ]
     path_to_remove = inquirer.prompt(path_prompt).get("choice")
-    print_blue_bold(f"Removing {path_to_remove} from backup...")
+    print_blue_bold(Messages.REMOVING_PATH.format(path=path_to_remove))
     del config[section][path_to_remove]
     write_config(config)
 
@@ -152,10 +150,7 @@ def main_menu_prompt():
     questions = [
         inquirer.List(
             "choice",
-            message=Fore.GREEN
-            + Style.BRIGHT
-            + "What would you like to do?"
-            + Fore.BLUE,
+            message=Fore.GREEN + Style.BRIGHT + Messages.CHOOSE_ACTION + Fore.BLUE,
             choices=[
                 " Back up all",
                 " Back up configs",
@@ -182,4 +177,4 @@ def main_menu_prompt():
         if choice:
             return choice.strip().lower()
 
-    raise ValueError("ERR: Invalid choice.")
+    raise ValueError(Messages.INVALID_CHOICE)

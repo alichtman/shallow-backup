@@ -11,7 +11,8 @@ import git
 from colorama import Fore
 from git import GitCommandError
 
-from .config import get_config
+from .config import ConfigKeys, get_config
+from .messages import Messages
 from .printing import (
     print_blue_bold,
     print_error_report_github_issue_and_exit,
@@ -47,13 +48,13 @@ def git_set_remote(repo, remote_url):
     """
     Sets git repo upstream URL and fast-forwards history.
     """
-    print_path_yellow("Setting remote URL to:", f"{remote_url}...")
+    print_path_yellow(Messages.SETTING_REMOTE, f"{remote_url}...")
 
     try:
         origin = repo.create_remote("origin", remote_url)
         origin.fetch()
     except git.CommandError:
-        print_yellow_bold("Updating existing remote URL...")
+        print_yellow_bold(Messages.UPDATING_REMOTE)
         repo.delete_remote(repo.remotes.origin)
         origin = repo.create_remote("origin", remote_url)
         origin.fetch()
@@ -67,15 +68,13 @@ def create_gitignore(dir_path, key: str):
     """
     safe_mkdir(dir_path)
     gitignore_path = os.path.join(dir_path, ".gitignore")
-    print_yellow_bold(
-        f"Updating .gitignore file at {gitignore_path} with config from {key}"
-    )
+    print_yellow_bold(Messages.UPDATING_GITIGNORE.format(path=gitignore_path, key=key))
     try:
         files_to_ignore = get_config()[key]
     except KeyError:
-        if key == "root-gitignore":
-            files_to_ignore = get_config()["default-gitignore"]
-        elif key == "dotfiles-gitignore":
+        if key == ConfigKeys.ROOT_GITIGNORE:
+            files_to_ignore = get_config()[ConfigKeys.DEFAULT_GITIGNORE]
+        elif key == ConfigKeys.DOTFILES_GITIGNORE:
             files_to_ignore = []
         else:
             print_error_report_github_issue_and_exit()
@@ -91,50 +90,46 @@ def safe_git_init(dir_path) -> tuple[git.Repo, bool]:
     Returns tuple of (git.Repo, bool new_git_repo_created)
     """
     if not os.path.isdir(os.path.join(dir_path, ".git")):
-        print_yellow_bold("Initializing new git repo...")
+        print_yellow_bold(Messages.INITIALIZING_GIT_REPO)
         try:
             repo = git.Repo.init(dir_path)
             return repo, True
         except GitCommandError:
-            print_red_bold(
-                "ERROR: We ran into some trouble creating the git repo. Double check that you have write permissions."
-            )
+            print_red_bold(Messages.GIT_INIT_FAILED)
             sys.exit(1)
     else:
-        print_yellow_bold("Detected git repo.")
+        print_yellow_bold(Messages.DETECTED_GIT_REPO)
         repo = git.Repo(dir_path)
         return repo, False
 
 
 def handle_separate_git_dir_in_dotfiles(dotfiles_path: Path, dry_run: bool = False):
-    print_yellow_bold("Checking for separate git repo in dotfiles directory...")
+    print_yellow_bold(Messages.CHECKING_FOR_NESTED_REPO)
     if ".git" in os.listdir(dotfiles_path):
         dotfiles_repo = git.Repo(dotfiles_path)
         if dotfiles_repo.git.status("--porcelain"):
-            print_green_bold("Detected a nested dotfiles repo that is dirty!!")
-            print_green_bold(
-                "Do you want to create and push a commit in this repo first, before dealing with the parent?"
-            )
+            print_green_bold(Messages.NESTED_REPO_DIRTY)
+            print_green_bold(Messages.COMMIT_NESTED_REPO_FIRST)
             if prompt_yes_no(
-                "If you do not, the parent repo will not be able to commit the dotfile changes (due to a dirty submodule)",
+                Messages.CONFIRM_COMMIT_NESTED_REPO,
                 Fore.YELLOW,
             ):
-                print_green_bold("Okay, switching into dotfiles subrepo...")
+                print_green_bold(Messages.ENTERING_NESTED_REPO)
                 git_add_all_commit_push(
                     dotfiles_repo,
                     dry_run=dry_run,
                 )
-                print_green_bold("Switching back to parent shallow-backup repo...")
+                print_green_bold(Messages.LEAVING_NESTED_REPO)
         else:
-            print_green_bold("Detected a nested dotfiles repo that is clean.")
+            print_green_bold(Messages.NESTED_REPO_CLEAN)
     else:
-        print_yellow_bold("No nested dotfiles repo detected.")
+        print_yellow_bold(Messages.NO_NESTED_REPO)
 
 
 def git_add_all_and_print_status(repo: git.Repo):
-    print_yellow("Staging all files for commit...")
+    print_yellow(Messages.STAGING_FILES)
     repo.git.add(all=True)
-    print_yellow_bold(f"Git status of {repo.working_dir}")
+    print_yellow_bold(Messages.GIT_STATUS.format(repo=repo.working_dir))
     print(repo.git.status())
 
 
@@ -159,19 +154,15 @@ def install_trufflehog_git_hook(repo: git.Repo):
             f.write(trufflehog_hook_text)
 
     if not which("trufflehog"):
-        print_red_bold(
-            "trufflehog (https://github.com/trufflesecurity/trufflehog) is not installed. Please install it to continue."
-        )
+        print_red_bold(Messages.TRUFFLEHOG_NOT_INSTALLED)
         sys.exit()
     if not which("pre-commit"):
-        print_red_bold(
-            "pre-commit (https://pre-commit.com/) is not installed. Please install it to continue."
-        )
+        print_red_bold(Messages.PRE_COMMIT_NOT_INSTALLED)
         sys.exit()
 
     precommit_file = Path(repo.working_dir) / ".pre-commit-config.yaml"
     if not precommit_file.exists():
-        print_yellow_bold("Adding pre-commit config file...")
+        print_yellow_bold(Messages.ADDING_PRE_COMMIT_CONFIG)
         update_precommit_file()
     else:
         # TODO: Add an update check opt out config option
@@ -185,18 +176,14 @@ def install_trufflehog_git_hook(repo: git.Repo):
 
             colored_diff = "\n".join(color_diff(diff))
             if colored_diff.strip() == "":
-                print_yellow_bold(
-                    "Your pre-commit config file is not up to date, but the only difference is whitespace. Updating automatically."
-                )
+                print_yellow_bold(Messages.PRE_COMMIT_CONFIG_WHITESPACE_CHANGE)
                 update_precommit_file()
             else:
-                print_yellow_bold(
-                    "Your pre-commit config file is not up to date. Here is the diff:"
-                )
+                print_yellow_bold(Messages.PRE_COMMIT_CONFIG_OUTDATED)
                 print(colored_diff)
 
-                if prompt_yes_no("Apply update?", Fore.YELLOW):
-                    print_yellow_bold("Updating pre-commit config file...")
+                if prompt_yes_no(Messages.CONFIRM_PRE_COMMIT_UPDATE, Fore.YELLOW):
+                    print_yellow_bold(Messages.UPDATING_PRE_COMMIT_CONFIG)
                     update_precommit_file()
 
     # Safe to run every time
@@ -215,31 +202,29 @@ def git_add_all_commit_push(repo: git.Repo, dry_run: bool = False):
     if repo.is_dirty(untracked_files=True):
         git_add_all_and_print_status(repo)
         if not prompt_yes_no(
-            "Make a commit (with a trufflehog pre-commit hook)? Ctrl-C to exit",
+            Messages.CONFIRM_COMMIT,
             Fore.YELLOW,
         ):
             return
         if dry_run:
-            print_yellow_bold("Dry run: Would have made a commit!")
+            print_yellow_bold(Messages.DRY_RUN_COMMIT)
             return
-        print_yellow_bold("Making new commit...")
+        print_yellow_bold(Messages.COMMITTING)
         process = subprocess.run(
             ["git", "commit", "--verbose"], cwd=repo.working_dir, check=False
         )
         if process.returncode != 0:
-            print_red_bold(
-                "Failed to make a commit. The two most likely reasons for this are:\n\t1. No commit message was provided.\n\t2. trufflehog detected secrets in the commit.\nPlease resolve ths issue and try again."
-            )
+            print_red_bold(Messages.COMMIT_FAILED)
             sys.exit(1)
         else:
-            print_yellow_bold("Successful commit.")
+            print_yellow_bold(Messages.COMMIT_SUCCEEDED)
 
         if prompt_yes_no(
-            "Push commit to remote? Did you check for secrets carefully? trufflehog is not perfect...",
+            Messages.CONFIRM_PUSH_BACKUP,
             Fore.YELLOW,
         ) and "origin" in [remote.name for remote in repo.remotes]:
             print_path_yellow(
-                "Pushing to remote:",
+                Messages.PUSHING,
                 f"{repo.remotes.origin.url}[origin/{repo.active_branch.name}]...",
             )
             repo.git.fetch()
@@ -247,15 +232,12 @@ def git_add_all_commit_push(repo: git.Repo, dry_run: bool = False):
                 repo.git.push("--set-upstream", "origin", "HEAD")
             except GitCommandError as e:
                 if "non-fast-forward" in str(e):
-                    print_red_bold(
-                        "git push failed! The remote has commits that your local branch doesn't have yet.\n"
-                        "Run 'git pull' in your backup repo to integrate the remote changes, then try again."
-                    )
+                    print_red_bold(Messages.PUSH_FAILED_REMOTE_AHEAD)
                 else:
-                    print_red_bold("git push failed!")
-                print_red_bold("Exception:\n" + traceback.format_exc())
+                    print_red_bold(Messages.PUSH_FAILED)
+                print_red_bold(Messages.EXCEPTION + traceback.format_exc())
     else:
-        print_yellow_bold("No changes to commit...")
+        print_yellow_bold(Messages.NOTHING_TO_COMMIT)
 
 
 def move_git_repo(source_path, dest_path):
@@ -269,12 +251,12 @@ def move_git_repo(source_path, dest_path):
     gitignore_exists = os.path.exists(dest_git_ignore)
 
     if git_exists or gitignore_exists:
-        print_red_bold("Evidence of a git repo has been detected.")
+        print_red_bold(Messages.GIT_REPO_EVIDENCE)
         if git_exists:
-            print_path_red("A git repo already exists here:", dest_git_dir)
+            print_path_red(Messages.GIT_REPO_EXISTS, dest_git_dir)
         if gitignore_exists:
-            print_path_red("A gitignore file already exists here:", dest_git_ignore)
-        print_red_bold("Exiting to prevent accidental deletion of user data.")
+            print_path_red(Messages.GITIGNORE_EXISTS, dest_git_ignore)
+        print_red_bold(Messages.NOT_OVERWRITING_USER_DATA)
         sys.exit(1)
 
     git_dir = os.path.join(source_path, ".git")
@@ -283,6 +265,6 @@ def move_git_repo(source_path, dest_path):
     try:
         move(git_dir, dest_path)
         move(git_ignore_file, dest_path)
-        print_blue_bold("Moving git repo to new location.")
+        print_blue_bold(Messages.MOVING_GIT_REPO)
     except FileNotFoundError:
         pass

@@ -4,10 +4,11 @@ from pathlib import Path
 from shlex import quote
 from shutil import copy, copyfile, copytree
 
-from colorama import Fore, Style
+from colorama import Fore
 
 from .compatibility import *
-from .config import get_config
+from .config import ConfigKeys, get_config
+from .messages import Messages
 from .printing import *
 from .utils import (
     evaluate_condition,
@@ -18,11 +19,8 @@ from .utils import (
     safe_mkdir,
 )
 
-# NOTE: Naming convention is like this since the CLI flags would otherwise
-#       conflict with the function names.
 
-
-def reinstall_dots_sb(
+def reinstall_dotfiles(
     dots_path: str,
     home_path: str = os.path.expanduser("~"),
     dry_run: bool = False,
@@ -31,18 +29,18 @@ def reinstall_dots_sb(
     """Reinstall all dotfiles and folders by copying them from dots_path
     to a path relative to home_path, or to an absolute path."""
     exit_if_dir_is_empty(dots_path, "dotfile")
-    print_section_header("REINSTALLING DOTFILES", Fore.BLUE)
+    print_section_header(Messages.REINSTALLING_DOTFILES_HEADER, Fore.BLUE)
 
     # Get paths of ALL files that we will be reinstalling from config.
     # 	If .ssh is in the config, full paths of all dots_path/.ssh/* files
     # 	will be in dotfiles_to_reinstall
-    config = get_config()["dotfiles"]
+    config = get_config()[ConfigKeys.DOTFILES]
 
     dotfiles_to_reinstall = []
     for dotfile_path_from_config, options in config.items():
         # Evaluate condition, if specified. Skip if the command doesn't return true.
         condition_success = evaluate_condition(
-            condition=options.get("reinstall_condition", ""),
+            condition=options.get(ConfigKeys.REINSTALL_CONDITION, ""),
             backup_or_reinstall="reinstall",
             dotfile_path=dotfile_path_from_config,
         )
@@ -88,7 +86,9 @@ def reinstall_dots_sb(
         parent_dir = dot_dest.parent
         if os.path.isfile(parent_dir):
             print(
-                f"{Fore.RED}{Style.BRIGHT}ERROR: {Style.NORMAL}{parent_dir}{Style.BRIGHT} is a file, however, this reinstallation process attempts to create {Style.NORMAL}{dot_dest}{Style.BRIGHT}, which would use that path as a directory. You will have to manually remediate this issue (likely by renaming or moving {Style.NORMAL}{dot_dest.parent}{Style.BRIGHT}){Style.NORMAL}{Style.RESET_ALL}"
+                Messages.PARENT_IS_A_FILE.format(
+                    parent_dir=parent_dir, dest=dot_dest, dest_parent=dot_dest.parent
+                )
             )
             reinstallation_error_count += 1
             continue
@@ -101,25 +101,23 @@ def reinstall_dots_sb(
                 find_path_for_permission_error_reporting(err.filename)
             )
         except FileNotFoundError as err:
-            print_red_bold(f"ERROR: {err}")
+            print_red_bold(Messages.REINSTALL_ERROR.format(error=err))
 
     if reinstallation_error_count != 0:
-        print_red_bold("\nSome errors which require manual resolution detected.")
+        print_red_bold(Messages.MANUAL_RESOLUTION_NEEDED)
 
     num_permission_errors = len(files_with_permission_errors)
     if num_permission_errors != 0:
-        print_red_bold(
-            f"\n{num_permission_errors} permission errors detected. Most of the time, this is not a problem.\nGit repos will have some read-only files, and will prevent you from writing to them without using sudo.\nAdditionally, some package managers (like zcomet, etc) make their install files read-only.\nYou should update these files using the respective tools that created them.\nThe following paths were problematic:"
-        )
+        print_red_bold(Messages.PERMISSION_ERRORS.format(count=num_permission_errors))
         print_list_pretty(sorted(files_with_permission_errors))
 
-    print_section_header("DOTFILE REINSTALLATION COMPLETED", Fore.BLUE)
+    print_section_header(Messages.DOTFILES_REINSTALLED_HEADER, Fore.BLUE)
 
 
-def reinstall_fonts_sb(fonts_path: str, dry_run: bool = False, verbose: bool = False):
+def reinstall_fonts(fonts_path: str, dry_run: bool = False, verbose: bool = False):
     """Reinstall all fonts."""
     exit_if_dir_is_empty(fonts_path, "font")
-    print_section_header("REINSTALLING FONTS", Fore.BLUE)
+    print_section_header(Messages.REINSTALLING_FONTS_HEADER, Fore.BLUE)
 
     # Copy every file in fonts_path to ~/Library/Fonts
     for font in get_abs_path_subfiles(fonts_path):
@@ -130,18 +128,16 @@ def reinstall_fonts_sb(fonts_path: str, dry_run: bool = False, verbose: bool = F
             if dry_run:
                 continue
         copyfile(font, dest_path)
-    print_section_header("FONT REINSTALLATION COMPLETED", Fore.BLUE)
+    print_section_header(Messages.FONTS_REINSTALLED_HEADER, Fore.BLUE)
 
 
-def reinstall_configs_sb(
-    configs_path: str, dry_run: bool = False, verbose: bool = False
-):
+def reinstall_configs(configs_path: str, dry_run: bool = False, verbose: bool = False):
     """Reinstall all configs from the backup."""
     exit_if_dir_is_empty(configs_path, "config")
-    print_section_header("REINSTALLING CONFIG FILES", Fore.BLUE)
+    print_section_header(Messages.REINSTALLING_CONFIGS_HEADER, Fore.BLUE)
 
     config = get_config()
-    for dest_path, backup_loc in config["config_mapping"].items():
+    for dest_path, backup_loc in config[ConfigKeys.CONFIG_MAPPING].items():
         source_path = os.path.join(configs_path, backup_loc)
 
         if verbose:
@@ -155,7 +151,7 @@ def reinstall_configs_sb(
             safe_mkdir(os.path.dirname(dest_path))
             copyfile(source_path, dest_path)
 
-    print_section_header("CONFIG REINSTALLATION COMPLETED", Fore.BLUE)
+    print_section_header(Messages.CONFIGS_REINSTALLED_HEADER, Fore.BLUE)
 
 
 def print_reinstall_failures(
@@ -165,7 +161,7 @@ def print_reinstall_failures(
     :param failures: list of (package manager, command, error output)
     :param max_error_lines: Only the end of longer errors is shown.
     """
-    print_red_bold("\nSome packages may not have been reinstalled:")
+    print_red_bold(Messages.PACKAGES_NOT_REINSTALLED)
     previous_pm = None
     for pm, command, error in failures:
         if pm != previous_pm:
@@ -174,18 +170,20 @@ def print_reinstall_failures(
         print_yellow(f"  $ {command}")
         lines = error.splitlines()
         if len(lines) > max_error_lines:
-            print(f"    ... ({len(lines) - max_error_lines} earlier lines hidden)")
+            print(
+                Messages.EARLIER_LINES_HIDDEN.format(count=len(lines) - max_error_lines)
+            )
         for line in lines[-max_error_lines:]:
             print(f"    {line}")
 
 
-def reinstall_packages_sb(
+def reinstall_packages(
     packages_path: str, dry_run: bool = False, verbose: bool = False
 ):
     """Reinstall all packages from the files in backup/installs."""
 
     exit_if_dir_is_empty(packages_path, "package")
-    print_section_header("REINSTALLING PACKAGES", Fore.BLUE)
+    print_section_header(Messages.REINSTALLING_PACKAGES_HEADER, Fore.BLUE)
 
     # Figure out which install lists they have saved
     package_mgrs = set()
@@ -203,7 +201,7 @@ def reinstall_packages_sb(
         ]:
             package_mgrs.add(file.split("_")[0])
 
-    print_blue_bold("Package Manager Backups Found:")
+    print_blue_bold(Messages.PACKAGE_MANAGERS_FOUND)
     for mgr in package_mgrs:
         print_yellow(f"\t{mgr}")
     print()
@@ -216,9 +214,7 @@ def reinstall_packages_sb(
             for command in commands.get(pm, []):
                 process = run_cmd(command)
                 if process is None:
-                    failures.append(
-                        (pm, command, "Command not found. Is it installed?")
-                    )
+                    failures.append((pm, command, Messages.COMMAND_NOT_FOUND))
                     # The rest of its commands would fail in the same way
                     break
                 if process.returncode != 0:
@@ -247,7 +243,7 @@ def reinstall_packages_sb(
                     if package.strip()
                 ]
         elif pm == "macports":
-            print_red_bold("WARNING: Macports reinstallation is not supported.")
+            print_red_bold(Messages.MACPORTS_NOT_SUPPORTED)
 
     # brew goes first, by itself, because it can install or upgrade the tools and
     # languages that the other package managers need. The rest don't conflict, except
@@ -271,10 +267,10 @@ def reinstall_packages_sb(
     if failures:
         print_reinstall_failures(failures)
 
-    print_section_header("PACKAGE REINSTALLATION COMPLETED", Fore.BLUE)
+    print_section_header(Messages.PACKAGES_REINSTALLED_HEADER, Fore.BLUE)
 
 
-def reinstall_all_sb(
+def reinstall_all(
     dotfiles_path: str,
     packages_path: str,
     fonts_path: str,
@@ -283,7 +279,7 @@ def reinstall_all_sb(
     verbose: bool = False,
 ):
     """Call all reinstallation methods."""
-    reinstall_dots_sb(dotfiles_path, dry_run=dry_run, verbose=verbose)
-    reinstall_packages_sb(packages_path, dry_run=dry_run, verbose=verbose)
-    reinstall_fonts_sb(fonts_path, dry_run=dry_run, verbose=verbose)
-    reinstall_configs_sb(configs_path, dry_run=dry_run, verbose=verbose)
+    reinstall_dotfiles(dotfiles_path, dry_run=dry_run, verbose=verbose)
+    reinstall_packages(packages_path, dry_run=dry_run, verbose=verbose)
+    reinstall_fonts(fonts_path, dry_run=dry_run, verbose=verbose)
+    reinstall_configs(configs_path, dry_run=dry_run, verbose=verbose)

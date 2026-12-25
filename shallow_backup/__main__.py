@@ -13,6 +13,7 @@ from .backup import (
     backup_packages,
 )
 from .config import (
+    ConfigKeys,
     add_dot_path_to_config,
     check_insecure_config_permissions,
     delete_config_file,
@@ -27,6 +28,7 @@ from .git_wrapper import (
     handle_separate_git_dir_in_dotfiles,
     safe_git_init,
 )
+from .messages import Messages
 from .printing import print_path_blue, print_red_bold, print_version_info
 from .prompts import (
     add_to_config_prompt,
@@ -39,11 +41,11 @@ from .prompts import (
     splash_screen,
 )
 from .reinstall import (
-    reinstall_all_sb,
-    reinstall_configs_sb,
-    reinstall_dots_sb,
-    reinstall_fonts_sb,
-    reinstall_packages_sb,
+    reinstall_all,
+    reinstall_configs,
+    reinstall_dotfiles,
+    reinstall_fonts,
+    reinstall_packages,
 )
 from .sync import record_matching_files, sync_dotfiles
 from .upgrade import check_if_config_upgrade_needed
@@ -114,20 +116,39 @@ from .utils import (
     "--no-splash", is_flag=True, default=False, help="Don't display splash screen."
 )
 @click.option(
-    "--reinstall-all", is_flag=True, default=False, help="Full reinstallation."
+    "--reinstall-all",
+    "reinstall_all_flag",
+    is_flag=True,
+    default=False,
+    help="Full reinstallation.",
 )
 @click.option(
-    "--reinstall-configs", is_flag=True, default=False, help="Reinstall configs."
+    "--reinstall-configs",
+    "reinstall_configs_flag",
+    is_flag=True,
+    default=False,
+    help="Reinstall configs.",
 )
 @click.option(
     "--reinstall-dots",
+    "reinstall_dots_flag",
     is_flag=True,
     default=False,
     help="Reinstall dotfiles and dotfolders.",
 )
-@click.option("--reinstall-fonts", is_flag=True, default=False, help="Reinstall fonts.")
 @click.option(
-    "--reinstall-packages", is_flag=True, default=False, help="Reinstall packages."
+    "--reinstall-fonts",
+    "reinstall_fonts_flag",
+    is_flag=True,
+    default=False,
+    help="Reinstall fonts.",
+)
+@click.option(
+    "--reinstall-packages",
+    "reinstall_packages_flag",
+    is_flag=True,
+    default=False,
+    help="Reinstall packages.",
 )
 @click.option(
     "--sync-dots",
@@ -174,11 +195,11 @@ def cli(
     no_splash,
     no_new_backup_path_prompt,
     backup_packages_flag,
-    reinstall_all,
-    reinstall_configs,
-    reinstall_dots,
-    reinstall_fonts,
-    reinstall_packages,
+    reinstall_all_flag,
+    reinstall_configs_flag,
+    reinstall_dots_flag,
+    reinstall_fonts_flag,
+    reinstall_packages_flag,
     sync_dots,
     ai_tool,
     no_ai,
@@ -211,11 +232,11 @@ def cli(
             backup_packages_flag,
             backup_fonts_flag,
             backup_configs_flag,
-            reinstall_dots,
-            reinstall_fonts,
-            reinstall_all,
-            reinstall_configs,
-            reinstall_packages,
+            reinstall_dots_flag,
+            reinstall_fonts_flag,
+            reinstall_all_flag,
+            reinstall_configs_flag,
+            reinstall_packages_flag,
             sync_dots,
         ]
     )
@@ -226,11 +247,11 @@ def cli(
             backup_configs_flag,
             backup_packages_flag,
             backup_fonts_flag,
-            reinstall_all,
-            reinstall_packages,
-            reinstall_configs,
-            reinstall_dots,
-            reinstall_fonts,
+            reinstall_all_flag,
+            reinstall_packages_flag,
+            reinstall_configs_flag,
+            reinstall_dots_flag,
+            reinstall_fonts_flag,
         ]
     )
 
@@ -243,7 +264,7 @@ def cli(
         elif delete_config:
             delete_config_file()
         elif destroy_backup:
-            backup_home_path = expand_to_abs_path(get_config()["backup_path"])
+            backup_home_path = expand_to_abs_path(get_config()[ConfigKeys.BACKUP_PATH])
             destroy_backup_dir(backup_home_path)
         elif edit:
             edit_config()
@@ -263,8 +284,8 @@ def cli(
         if not check_if_path_is_valid_dir(abs_path):
             sys.exit(1)
 
-        print_path_blue("\nUpdating shallow-backup path to:", abs_path)
-        backup_config["backup_path"] = abs_path
+        print_path_blue(Messages.UPDATING_BACKUP_PATH, abs_path)
+        backup_config[ConfigKeys.BACKUP_PATH] = abs_path
         write_config(backup_config)
 
     # User didn't enter any CLI args so prompt for path update before showing menu
@@ -272,7 +293,7 @@ def cli(
         path_update_prompt(backup_config)
 
     # Create backup directory and do git setup
-    backup_home_path = expand_to_abs_path(get_config()["backup_path"])
+    backup_home_path = expand_to_abs_path(get_config()[ConfigKeys.BACKUP_PATH])
     if sync_dots:
         # Before anything below regenerates .gitignore: sync needs a clean repo.
         sys.exit(
@@ -284,7 +305,7 @@ def cli(
         )
     mkdir_warn_overwrite(backup_home_path)
     repo, new_git_repo_created = safe_git_init(backup_home_path)
-    create_gitignore(backup_home_path, "root-gitignore")
+    create_gitignore(backup_home_path, ConfigKeys.ROOT_GITIGNORE)
 
     # Prompt user for remote URL if needed
     if new_git_repo_created and not remote:
@@ -295,28 +316,28 @@ def cli(
         git_set_remote(repo, remote)
 
     dotfiles_path = os.path.join(backup_home_path, "dotfiles")
-    create_gitignore(dotfiles_path, "dotfiles-gitignore")
+    create_gitignore(dotfiles_path, ConfigKeys.DOTFILES_GITIGNORE)
 
     configs_path = os.path.join(backup_home_path, "configs")
     packages_path = os.path.join(backup_home_path, "packages")
     fonts_path = os.path.join(backup_home_path, "fonts")
 
     synced_dotfiles = any(
-        [backup_all_flag, backup_dots_flag, reinstall_all, reinstall_dots]
+        [backup_all_flag, backup_dots_flag, reinstall_all_flag, reinstall_dots_flag]
     )
 
     # Command line options
     if skip_prompt:
-        if reinstall_packages:
-            reinstall_packages_sb(packages_path, dry_run=dry_run, verbose=verbose)
-        elif reinstall_configs:
-            reinstall_configs_sb(configs_path, dry_run=dry_run, verbose=verbose)
-        elif reinstall_fonts:
-            reinstall_fonts_sb(fonts_path, dry_run=dry_run, verbose=verbose)
-        elif reinstall_dots:
-            reinstall_dots_sb(dotfiles_path, dry_run=dry_run, verbose=verbose)
-        elif reinstall_all:
-            reinstall_all_sb(
+        if reinstall_packages_flag:
+            reinstall_packages(packages_path, dry_run=dry_run, verbose=verbose)
+        elif reinstall_configs_flag:
+            reinstall_configs(configs_path, dry_run=dry_run, verbose=verbose)
+        elif reinstall_fonts_flag:
+            reinstall_fonts(fonts_path, dry_run=dry_run, verbose=verbose)
+        elif reinstall_dots_flag:
+            reinstall_dotfiles(dotfiles_path, dry_run=dry_run, verbose=verbose)
+        elif reinstall_all_flag:
+            reinstall_all(
                 dotfiles_path,
                 packages_path,
                 fonts_path,
@@ -377,15 +398,15 @@ def cli(
                 git_add_all_commit_push(repo)
         elif action == "reinstall":
             if target == "packages":
-                reinstall_packages_sb(packages_path)
+                reinstall_packages(packages_path)
             elif target == "configs":
-                reinstall_configs_sb(configs_path)
+                reinstall_configs(configs_path)
             elif target == "fonts":
-                reinstall_fonts_sb(fonts_path)
+                reinstall_fonts(fonts_path)
             elif target == "dotfiles":
-                reinstall_dots_sb(dotfiles_path)
+                reinstall_dotfiles(dotfiles_path)
             elif target == "all":
-                reinstall_all_sb(dotfiles_path, packages_path, fonts_path, configs_path)
+                reinstall_all(dotfiles_path, packages_path, fonts_path, configs_path)
         elif target == "config":
             if action.startswith("edit"):
                 edit_config()
@@ -394,12 +415,13 @@ def cli(
             elif action.startswith("remove"):
                 remove_from_config_prompt()
         elif action == "destroy":
-            if prompt_yes_no(f"Erase backup directory: {backup_home_path}?", Fore.RED):
+            if prompt_yes_no(
+                Messages.CONFIRM_ERASE_BACKUP_DIR.format(path=backup_home_path),
+                Fore.RED,
+            ):
                 destroy_backup_dir(backup_home_path)
             else:
-                print_red_bold(
-                    "Exiting to prevent accidental deletion of backup directory."
-                )
+                print_red_bold(Messages.NOT_DELETING_BACKUP_DIR)
 
     if synced_dotfiles and not dry_run:
         record_matching_files(dotfiles_path)

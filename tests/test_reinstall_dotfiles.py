@@ -8,7 +8,7 @@ from .testing_utility_functions import (
 )
 
 sys.path.insert(0, "../shallow_backup")
-from shallow_backup.reinstall import reinstall_dots_sb
+from shallow_backup.reinstall import reinstall_dotfiles
 
 TEST_TEXT_CONTENT = "THIS IS TEST CONTENT FOR THE DOTFILES"
 DOTFILES_PATH = os.path.join(FAKE_HOME_DIR, "dotfiles/")
@@ -68,7 +68,7 @@ class TestReinstallDotfiles:
         """
         Test reinstalling dotfiles to fake home dir
         """
-        reinstall_dots_sb(
+        reinstall_dotfiles(
             dots_path=DOTFILES_PATH, home_path=FAKE_HOME_DIR, dry_run=False
         )
         assert os.path.isfile(os.path.join(FAKE_HOME_DIR, ".zshenv"))

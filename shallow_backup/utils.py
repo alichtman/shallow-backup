@@ -10,6 +10,7 @@ from shutil import copyfile, copytree, rmtree
 
 from colorama import Fore
 
+from .messages import Messages
 from .printing import (
     print_blue,
     print_path_blue,
@@ -68,7 +69,7 @@ def write_cmd_stdout(
             f.write(process.stdout.decode("utf-8"))
         return 0
     else:
-        print_path_red("An error occurred while running: $", command)
+        print_path_red(Messages.COMMAND_FAILED, command)
         return -1
 
 
@@ -88,17 +89,23 @@ def evaluate_condition(
     """
     if condition:
         print_blue(
-            f"\n{backup_or_reinstall.capitalize()} condition detected for {dotfile_path}."
+            Messages.CONDITION_DETECTED.format(
+                action=backup_or_reinstall.capitalize(), path=dotfile_path
+            )
         )
         condition_success = run_cmd_return_bool(condition)
         if not condition_success:
             print_blue(
-                f"SKIPPING {backup_or_reinstall.lower()} b/c this is false: $ {condition}"
+                Messages.CONDITION_FALSE.format(
+                    action=backup_or_reinstall.lower(), condition=condition
+                )
             )
             return False
         else:
             print_blue(
-                f"NOT skipping {backup_or_reinstall.lower()} b/c this is true: $ {condition}"
+                Messages.CONDITION_TRUE.format(
+                    action=backup_or_reinstall.lower(), condition=condition
+                )
             )
             return True
     else:
@@ -108,8 +115,8 @@ def evaluate_condition(
 def check_if_path_is_valid_dir(abs_path):
     """Returns False is the path leads to a file, True otherwise."""
     if os.path.isfile(abs_path):
-        print_path_red("New path is a file:", abs_path)
-        print_red_bold("Please enter a directory.\n")
+        print_path_red(Messages.PATH_IS_A_FILE, abs_path)
+        print_red_bold(Messages.ENTER_A_DIRECTORY)
         return False
     return True
 
@@ -155,15 +162,15 @@ def mkdir_warn_overwrite(path):
     """
     subdirs = ["dotfiles", "packages", "fonts", "configs"]
     if os.path.exists(path) and path.split("/")[-1] in subdirs:
-        print_path_red("Directory already exists:", path)
-        if prompt_yes_no("Erase directory and make new back up?", Fore.RED):
+        print_path_red(Messages.DIRECTORY_EXISTS, path)
+        if prompt_yes_no(Messages.CONFIRM_ERASE_DIR, Fore.RED):
             mkdir_overwrite(path)
         else:
-            print_red_bold("Exiting to prevent accidental deletion of data.")
+            print_red_bold(Messages.NOT_DELETING_DATA)
             sys.exit()
     elif not os.path.exists(path):
         os.makedirs(path)
-        print_path_blue("Created directory:", path)
+        print_path_blue(Messages.CREATED_DIRECTORY, path)
 
 
 def overwrite_dir_prompt_if_needed(path: str, no_confirm: bool):
@@ -182,17 +189,17 @@ def overwrite_dir_prompt_if_needed(path: str, no_confirm: bool):
 def exit_if_dir_is_empty(backup_path: str, backup_type: str):
     """Exit if the backup_path is not a directory or contains no files."""
     if not os.path.isdir(backup_path) or not os.listdir(backup_path):
-        print_red_bold(f"No {backup_type} backup found.")
+        print_red_bold(Messages.NO_BACKUP_FOUND.format(backup_type=backup_type))
         sys.exit(1)
 
 
 def destroy_backup_dir(backup_path):
     """Deletes the backup directory and its content"""
     try:
-        print_path_red("Deleting backup directory:", backup_path)
+        print_path_red(Messages.DELETING_BACKUP_DIR, backup_path)
         rmtree(backup_path)
     except OSError as e:
-        print_red_bold(f"Error: {e.filename} - {e.strerror}")
+        print_red_bold(Messages.DELETE_ERROR.format(path=e.filename, error=e.strerror))
 
 
 def get_abs_path_subfiles(directory: str) -> list:
@@ -211,8 +218,8 @@ def copyfile_with_exception_handler(src, dst):
     try:
         copyfile(src, dst)
     except OSError:
-        print_path_red("Error copying:", src)
-        print_red(" -> This may mean you have an error in your config.")
+        print_path_red(Messages.COPY_ERROR, src)
+        print_red(Messages.COPY_ERROR_HINT)
 
 
 def is_excluded_dir(path) -> bool:
@@ -229,7 +236,7 @@ def copy_dir_if_valid(source_dir, backup_path):
     try:
         copytree(source_dir, backup_path, symlinks=False)
     except OSError:
-        print_path_red("Error copying:", source_dir)
+        print_path_red(Messages.COPY_ERROR, source_dir)
 
 
 def home_prefix(path):

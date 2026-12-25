@@ -38,8 +38,15 @@ import inquirer
 from colorama import Fore, Style
 
 from . import ai
-from .config import add_config_value, get_config, get_config_path, write_config
+from .config import (
+    ConfigKeys,
+    add_config_value,
+    get_config,
+    get_config_path,
+    write_config,
+)
 from .git_wrapper import install_trufflehog_git_hook
+from .messages import Messages
 from .printing import (
     print_blue_bold,
     print_green_bold,
@@ -177,11 +184,9 @@ class DotfilesRepo:
         elif (dotfiles.parent / ".git").exists():
             self.root, self.prefix = dotfiles.parent, dotfiles.name + "/"
         else:
-            raise SyncError(
-                f"{dotfiles_path} isn't in a git repo. Run --backup-dots first."
-            )
+            raise SyncError(Messages.SYNC_NOT_A_GIT_REPO.format(path=dotfiles_path))
         if self.run("rev-parse", "--verify", "-q", "HEAD", ok=(0, 1)) == b"":
-            raise SyncError(f"{self.root} has no commits yet. Run --backup-dots first.")
+            raise SyncError(Messages.SYNC_NO_COMMITS.format(repo=self.root))
 
     def process(self, *args: str, stdin: bytes = b"", index: str | None = None):
         env = dict(os.environ)
@@ -200,7 +205,11 @@ class DotfilesRepo:
         result = self.process(*args, **kwargs)
         if result.returncode not in ok:
             error = result.stderr.decode(errors="replace").strip()
-            raise SyncError(f"git {shlex.join(args[:3])} failed: {error}")
+            raise SyncError(
+                Messages.SYNC_GIT_FAILED.format(
+                    command=shlex.join(args[:3]), error=error
+                )
+            )
         return result.stdout
 
     def text(self, *args: str, **kwargs) -> str:
@@ -336,8 +345,7 @@ class DotfilesRepo:
             for parent in Path(path).parents:
                 if str(parent) in tree:
                     raise SyncError(
-                        f"{parent} is a file on one side and a directory on the other. "
-                        "Rename one of them, then sync again."
+                        Messages.SYNC_FILE_AND_DIRECTORY.format(path=parent)
                     )
         return self.write_tree(tree)
 
@@ -376,9 +384,9 @@ def read_machine(
             info = os.stat(full_path)
             if stat.S_ISREG(info.st_mode):
                 if "\n" in path:
-                    blocked[path] = "newline in the file name"
+                    blocked[path] = Messages.SYNC_SKIPPED_NEWLINE
                 elif not os.access(full_path, os.R_OK):
-                    blocked[path] = "no permission to read it"
+                    blocked[path] = Messages.SYNC_SKIPPED_NO_PERMISSION
                 else:
                     executable = info.st_mode & stat.S_IXUSR
                     found[path] = "100755" if executable else "100644"
@@ -391,14 +399,14 @@ def read_machine(
                 names = sorted(os.listdir(full_path))
                 if ".git" in names:
                     if not any(is_under(file, path) for file in tracked):
-                        blocked[path] = "it's a separate git repo"
+                        blocked[path] = Messages.SYNC_SKIPPED_GIT_REPO
                         return
                     names.remove(".git")
                 for name in names:
                     visit(f"{path}/{name}")
         except FileNotFoundError:
             if os.path.islink(full_path):
-                blocked[path] = "broken symlink"
+                blocked[path] = Messages.SYNC_SKIPPED_BROKEN_SYMLINK
         except NotADirectoryError:
             pass
         except OSError as err:
@@ -555,16 +563,18 @@ def make_plan(
     configs = [merged_config, config, repo_config]
     options: dict[str, dict] = {}
     for cfg in configs:
-        for entry, entry_options in cfg.get("dotfiles", {}).items():
+        for entry, entry_options in cfg.get(ConfigKeys.DOTFILES, {}).items():
             options.setdefault(entry, entry_options or {})
-    ignore_patterns = [p for cfg in configs for p in cfg.get("dotfiles-gitignore", [])]
+    ignore_patterns = [
+        p for cfg in configs for p in cfg.get(ConfigKeys.DOTFILES_GITIGNORE, [])
+    ]
 
     # Conditions are shell commands. The ones in this machine's config run anyway, but the
     # repo's config may have new ones from someone else, that the user hasn't seen.
     allowed = {
         entry_options.get(key): True
-        for entry_options in config.get("dotfiles", {}).values()
-        for key in ("backup_condition", "reinstall_condition")
+        for entry_options in config.get(ConfigKeys.DOTFILES, {}).values()
+        for key in (ConfigKeys.BACKUP_CONDITION, ConfigKeys.REINSTALL_CONDITION)
         if entry_options
     }
 
@@ -576,8 +586,8 @@ def make_plan(
             continue
         entries.append(path)
         for key, action, skipped in (
-            ("backup_condition", "backup", no_backup),
-            ("reinstall_condition", "reinstall", no_install),
+            (ConfigKeys.BACKUP_CONDITION, "backup", no_backup),
+            (ConfigKeys.REINSTALL_CONDITION, "reinstall", no_install),
         ):
             command = entry_options.get(key, "")
             if command and command not in allowed:
@@ -595,12 +605,11 @@ def make_plan(
     machine = read_machine(repo, entries, home, tracked, ignore_patterns)
     plan = Plan(items=[], installed=machine.files, config=merged_config)
     for path, reason in sorted(machine.blocked.items()):
-        plan.warnings.append(f"Skipped {path}: {reason}")
+        plan.warnings.append(Messages.SYNC_SKIPPED.format(path=path, reason=reason))
 
     for path, command in unchecked.items():
         plan.warnings.append(
-            f"Not checked, so left alone: {path}. The repo's config has a new command for "
-            f"it: {printable(command)}"
+            Messages.SYNC_NOT_CHECKED.format(path=path, command=printable(command))
         )
 
     for path in sorted(tracked | set(machine.files)):
@@ -629,7 +638,7 @@ def make_plan(
 
     # Other commands regenerate .gitignore from the config.
     if ".gitignore" in head:
-        in_config = set(merged_config.get("dotfiles-gitignore", []))
+        in_config = set(merged_config.get(ConfigKeys.DOTFILES_GITIGNORE, []))
         lines = repo.read(head[".gitignore"]).decode(errors="replace").splitlines()
         lost = [
             line
@@ -637,11 +646,7 @@ def make_plan(
             if line.strip() and not line.startswith("#") and line not in in_config
         ]
         if lost:
-            plan.warnings.append(
-                "These .gitignore rules aren't in dotfiles-gitignore in your "
-                "shallow-backup config, so other commands will remove them: "
-                + ", ".join(lost)
-            )
+            plan.warnings.append(Messages.SYNC_GITIGNORE_RULES_LOST + ", ".join(lost))
     return plan
 
 
@@ -664,13 +669,13 @@ def record_matching_files(
     try:
         repo = DotfilesRepo(dotfiles_path)
         head = repo.dotfiles_tree("HEAD")
-        entries = [to_repo_path(entry) for entry in get_config()["dotfiles"]]
+        entries = [to_repo_path(entry) for entry in get_config()[ConfigKeys.DOTFILES]]
         here = read_machine(repo, entries, home, set(head), []).files
         synced = repo.synced_tree()
         synced.update({p: f for p, f in here.items() if head.get(p) == f})
         record_sync(repo, synced)
     except (SyncError, OSError) as err:
-        print_yellow_bold(f"Couldn't record the synced dotfiles: {err}")
+        print_yellow_bold(Messages.SYNC_NOT_RECORDED.format(error=err))
 
 
 # User interface
@@ -689,7 +694,7 @@ def print_plan(plan: Plan) -> None:
                 print(f"  {line}")
 
     section(
-        "From the repo (will change on this machine):",
+        Messages.SYNC_FROM_REPO,
         Fore.BLUE,
         [
             describe(i, plan.installed.get(i.path), i.merged)
@@ -698,46 +703,40 @@ def print_plan(plan: Plan) -> None:
         ],
     )
     section(
-        "From this machine (will change in the repo):",
+        Messages.SYNC_FROM_MACHINE,
         Fore.GREEN,
         [describe(i, i.repo, i.merged) for i in plan.of_kind(FROM_MACHINE)],
     )
     section(
-        "Changed on both sides, merged cleanly:",
+        Messages.SYNC_MERGED,
         Fore.GREEN,
         [i.path for i in plan.of_kind(MERGED)],
     )
     section(
-        "New on this machine (you'll be asked which to add):",
+        Messages.SYNC_NEW,
         Fore.YELLOW,
         [i.path for i in plan.of_kind(NEW)],
     )
-    section("Conflicts:", Fore.RED, [i.path for i in plan.of_kind(CONFLICT)])
-    section("Warnings:", Fore.YELLOW, plan.warnings)
+    section(Messages.SYNC_CONFLICTS, Fore.RED, [i.path for i in plan.of_kind(CONFLICT)])
+    section(Messages.SYNC_WARNINGS, Fore.YELLOW, plan.warnings)
     if plan.guessed:
         print_yellow_bold(
-            f"\nThere's no record of the last sync for {len(plan.guessed)} files, so I "
-            "guessed it from\nthe repo's history. Check the changes carefully."
+            Messages.SYNC_GUESSED_LAST_SYNC.format(count=len(plan.guessed))
         )
 
 
 def ask_to_run(entry: str, command: str) -> bool:
-    print_yellow_bold(
-        f"\nThe repo's config has a new command that decides whether to sync {entry}:"
-    )
+    print_yellow_bold(Messages.SYNC_NEW_COMMAND.format(entry=entry))
     print(f"  {printable(command)}")
-    print(
-        "If you don't run it, this sync leaves the file alone. After you install the new\n"
-        "config, shallow-backup runs it without asking."
-    )
-    return prompt_yes_no("Run it?", Fore.YELLOW, invert=True)
+    print(Messages.SYNC_NEW_COMMAND_DETAILS)
+    return prompt_yes_no(Messages.SYNC_CONFIRM_RUN_COMMAND, Fore.YELLOW, invert=True)
 
 
 def choose(message: str, choices: list[tuple[str, str]]) -> str:
     question = inquirer.List("choice", message=message, choices=choices)
     answers = inquirer.prompt([question])
     if not answers:
-        raise SyncError("Cancelled. Nothing was changed.")
+        raise SyncError(Messages.SYNC_CANCELLED)
     return answers["choice"]
 
 
@@ -747,12 +746,12 @@ def choose_new_files(plan: Plan) -> None:
         return
     question = inquirer.Checkbox(
         "files",
-        message="Which new files should be added to the repo? (space to select)",
+        message=Messages.SYNC_CHOOSE_NEW_FILES,
         choices=[item.path for item in new],
     )
     answers = inquirer.prompt([question])
     if not answers:
-        raise SyncError("Cancelled. Nothing was changed.")
+        raise SyncError(Messages.SYNC_CANCELLED)
     for item in new:
         if item.path not in answers["files"]:
             item.merged = None
@@ -784,16 +783,23 @@ def resolve_conflicts(repo: DotfilesRepo, plan: Plan) -> None:
         if item.resolved_by_ai:
             continue
         choices = [
-            (f"Use the repo's version{'' if item.repo else ' (delete it)'}", "repo"),
             (
-                f"Use this machine's version{'' if item.machine else ' (delete it)'}",
+                Messages.SYNC_USE_REPO_VERSION.format(
+                    note="" if item.repo else " (delete it)"
+                ),
+                "repo",
+            ),
+            (
+                Messages.SYNC_USE_MACHINE_VERSION.format(
+                    note="" if item.machine else " (delete it)"
+                ),
                 "machine",
             ),
         ]
         if item.conflict_text is not None:
-            choices.append(("Edit the conflicts in $EDITOR", "edit"))
+            choices.append((Messages.SYNC_EDIT_CONFLICTS, "edit"))
         while True:
-            choice = choose(f"Conflict in {item.path}", choices)
+            choice = choose(Messages.SYNC_CONFLICT_IN.format(path=item.path), choices)
             if choice != "edit":
                 item.merged = item.repo if choice == "repo" else item.machine
                 break
@@ -801,34 +807,23 @@ def resolve_conflicts(repo: DotfilesRepo, plan: Plan) -> None:
             if resolved:
                 item.merged = resolved
                 break
-            print_red_bold(f"{item.path} still has conflicts.")
+            print_red_bold(Messages.SYNC_STILL_HAS_CONFLICTS.format(path=item.path))
 
 
 def choose_ai_tool() -> str | bool:
     """Ask which AI tool to use for this sync and all later ones. False means none."""
-    print(
-        f"""
-{Fore.BLUE}{Style.BRIGHT}AI can help with syncing{Style.RESET_ALL}
-  It resolves conflicts, checks files that changed on both sides, and explains what it
-  did and why. It gets copies of those files, which are sent to the tool's provider.
-  Files that may contain secrets are left out.
-  You approve everything before it's committed or installed.
-
-  Your choice is saved as "{ai.CONFIG_KEY}" in the shallow-backup config, for all of your
-  machines.
-"""
-    )
+    print(Messages.AI_INTRODUCTION.format(config_key=ConfigKeys.AI_TOOL))
     choices: list[tuple[str, str | bool]] = [
         (
             tool.name
             if shutil.which(tool.command[0])
-            else f"{tool.name} (not installed)",
+            else Messages.AI_TOOL_NOT_INSTALLED.format(tool=tool.name),
             key,
         )
         for key, tool in ai.TOOLS.items()
     ]
-    choices.append(("None, don't use AI", False))
-    return choose("Which tool do you want to use?", choices)
+    choices.append((Messages.AI_NO_TOOL, False))
+    return choose(Messages.AI_CHOOSE_TOOL, choices)
 
 
 def save_ai_tool(repo: DotfilesRepo, plan: Plan, config_path: str, value) -> bool:
@@ -837,8 +832,8 @@ def save_ai_tool(repo: DotfilesRepo, plan: Plan, config_path: str, value) -> boo
     for item in plan.items:
         if item.path == config_path and item.merged:
             text = repo.read(item.merged).decode()
-            if parse_config(text.encode()).get(ai.CONFIG_KEY) is None:
-                text = add_config_value(text, ai.CONFIG_KEY, value)
+            if parse_config(text.encode()).get(ConfigKeys.AI_TOOL) is None:
+                text = add_config_value(text, ConfigKeys.AI_TOOL, value)
                 item.merged = File(item.merged.mode, repo.store(text.encode()))
             return True
     return False
@@ -852,19 +847,21 @@ def files_for_ai(
     files, left_out = [], []
     for item in plan.items:
         if item.kind == CONFLICT:
-            why = "conflict: both sides changed the same lines"
+            why = Messages.AI_WHY_CONFLICT
         elif item.kind == MERGED:
-            why = "changed on both sides, merged cleanly"
+            why = Messages.AI_WHY_MERGED
         elif item.kind == FROM_MACHINE and item.merged and item.path in plan.guessed:
-            why = "would replace the repo's version, based on a guess of the last sync"
+            why = Messages.AI_WHY_GUESSED
         else:
             continue
         if ai.is_private(item.path):
-            left_out.append((item.path, "may be private"))
+            left_out.append((item.path, Messages.AI_LEFT_OUT_PRIVATE))
             continue
         if item.kind == CONFLICT and item.conflict_text is None:
             deleted = item.repo is None or item.machine is None
-            reason = "one side deleted it" if deleted else "binary file"
+            reason = (
+                Messages.AI_LEFT_OUT_DELETED if deleted else Messages.AI_LEFT_OUT_BINARY
+            )
             left_out.append((item.path, reason))
             continue
         versions = {
@@ -880,7 +877,7 @@ def files_for_ai(
         if contents is None:
             contents = repo.read(item.merged)
         if any(b"\0" in version for version in [contents, *versions.values()]):
-            left_out.append((item.path, "binary file"))
+            left_out.append((item.path, Messages.AI_LEFT_OUT_BINARY))
             continue
         # The ./ stops git from reading `:etc/zshenv` as pathspec magic.
         path = f"./{repo.prefix}{item.path}"
@@ -898,58 +895,64 @@ def review_with_ai(repo: DotfilesRepo, plan: Plan, key: str) -> None:
     if not files:
         return
     if not shutil.which(tool.command[0]):
-        print_yellow_bold(f"\n{tool.name} isn't installed here. Continuing without AI.")
+        print_yellow_bold(Messages.AI_CONTINUING_NOT_INSTALLED.format(tool=tool.name))
         return
     directory = ai.review_dir()
     try:
         ai.write_review(directory, files)
         secrets = ai.find_secrets(directory, files)
         if secrets is None:
-            print_yellow_bold(
-                "\nCouldn't check the files for secrets with trufflehog. "
-                "Continuing without AI."
-            )
+            print_yellow_bold(Messages.AI_SECRET_SCAN_FAILED)
             return
         if secrets:
             if ai.BRIEF_NAME in secrets:
                 secrets.remove(ai.BRIEF_NAME)
                 print_yellow_bold(
-                    "\nThe commit messages may contain a secret, so they're not sent to "
-                    f"{tool.name}."
+                    Messages.AI_SECRET_IN_COMMIT_MESSAGES.format(tool=tool.name)
                 )
                 for file in files:
                     file.history = []
-            left_out += [(path, "may contain a secret") for path in sorted(secrets)]
+            left_out += [
+                (path, Messages.AI_LEFT_OUT_SECRET) for path in sorted(secrets)
+            ]
             files = [file for file in files if file.path not in secrets]
             ai.write_review(directory, files)
         changes = sum(item.kind != SAME for item in plan.items)
         if files:
             print_blue_bold(
-                f"\n{tool.name} can review {len(files)} of {changes} changes:"
+                Messages.AI_CAN_REVIEW.format(
+                    tool=tool.name, count=len(files), total=changes
+                )
             )
             for file in files:
                 print(f"  {file.path}\n    {file.why}")
         if left_out:
-            print_yellow_bold("\nNot sent to it, so check these yourself:")
+            print_yellow_bold(Messages.AI_NOT_SENT)
             for path, reason in left_out:
                 print(f"  {path}\n    {reason}")
         if not files:
             return
         print_unreviewed(plan, {file.path for file in files} | dict(left_out).keys())
         print_request(tool.name, plan, files)
-        if not prompt_yes_no(f"Start {tool.name}?", Fore.GREEN):
+        if not prompt_yes_no(
+            Messages.AI_CONFIRM_START.format(tool=tool.name), Fore.GREEN
+        ):
             return
-        print_section_header(f"{tool.name.upper()}'S REVIEW", Fore.BLUE)
+        print_section_header(
+            Messages.AI_REVIEW_HEADER.format(tool=tool.name.upper()), Fore.BLUE
+        )
         worked = ai.launch(tool, directory)
         decisions = ai.read_decisions(directory, files)
     except OSError as err:
-        print_yellow_bold(f"\nThe AI review failed: {err}. Continuing without AI.")
+        print_yellow_bold(Messages.AI_REVIEW_FAILED.format(error=err))
         return
     finally:
         shutil.rmtree(directory, ignore_errors=True)
     if not decisions:
-        problem = "made no changes" if worked else "didn't work"
-        print_yellow_bold(f"\n{tool.name} {problem}. Continuing without it.")
+        problem = Messages.AI_MADE_NO_CHANGES if worked else Messages.AI_DID_NOT_WORK
+        print_yellow_bold(
+            Messages.AI_CONTINUING_WITHOUT.format(tool=tool.name, problem=problem)
+        )
         return
     apply_decisions(repo, plan, files, decisions)
     print_decisions(plan, tool.name)
@@ -966,18 +969,15 @@ def print_request(tool_name: str, plan: Plan, files: list[ai.ReviewFile]) -> Non
     to_check = [file.path for file in files if file.path not in conflicts]
     steps = []
     if to_resolve:
-        steps.append(f"Resolve the conflicts in {name(to_resolve, 'files')}")
+        steps.append(Messages.AI_STEP_RESOLVE.format(files=name(to_resolve, "files")))
     if to_check:
-        merged = name(to_check, "merged files")
-        steps.append(f"Check that nothing was lost or contradicts itself in {merged}")
-    steps.append("Explain what it kept from each side, and why")
-    print_blue_bold(f"\n{tool_name} will be asked to:")
+        merged = name(to_check, Messages.AI_MERGED_FILES)
+        steps.append(Messages.AI_STEP_CHECK.format(files=merged))
+    steps.append(Messages.AI_STEP_EXPLAIN)
+    print_blue_bold(Messages.AI_STEPS.format(tool=tool_name))
     for number, step in enumerate(steps, 1):
         print(f"  {number}. {step}")
-    print(
-        f"\nIt works on copies, so nothing changes until you approve it. {tool_name} opens\n"
-        "here, and you can talk to it. Exit it to continue the sync."
-    )
+    print(Messages.AI_WORKS_ON_COPIES.format(tool=tool_name))
 
 
 def print_unreviewed(plan: Plan, needs_review: set[str]) -> None:
@@ -990,11 +990,11 @@ def print_unreviewed(plan: Plan, needs_review: set[str]) -> None:
     if not others:
         return
     reasons = {
-        FROM_REPO: "only changed in the repo: this machine gets the repo's version",
-        FROM_MACHINE: "only changed on this machine: the repo gets this version",
-        NEW: "new on this machine: you'll choose whether to add it to the repo",
+        FROM_REPO: Messages.AI_UNREVIEWED_FROM_REPO,
+        FROM_MACHINE: Messages.AI_UNREVIEWED_FROM_MACHINE,
+        NEW: Messages.AI_UNREVIEWED_NEW,
     }
-    print_blue_bold(f"\nNo review needed for the other {len(others)}:")
+    print_blue_bold(Messages.AI_NO_REVIEW_NEEDED.format(count=len(others)))
     for kind, reason in reasons.items():
         paths = [item.path for item in others if item.kind == kind]
         if paths:
@@ -1031,18 +1031,18 @@ def apply_decisions(
 
 
 def print_decisions(plan: Plan, tool_name: str) -> None:
-    print_blue_bold(f"\nWhat {tool_name} did, and why:")
+    print_blue_bold(Messages.AI_DECISIONS.format(tool=tool_name))
     for item in plan.items:
         if not item.ai_merged and not item.ai_reason:
             continue
         if item.resolved_by_ai:
-            result = "resolved the conflict"
+            result = Messages.AI_RESOLVED_CONFLICT
         elif item.kind == CONFLICT:
-            result = "still has conflicts"
+            result = Messages.AI_STILL_HAS_CONFLICTS
         else:
-            result = "edited" if item.ai_merged else "no changes"
+            result = "edited" if item.ai_merged else Messages.AI_NO_CHANGES
         print(f"  {Style.BRIGHT}{item.path}{Style.RESET_ALL}: {result}")
-        reason = item.ai_reason or "No explanation given. Check the diff."
+        reason = item.ai_reason or Messages.AI_NO_EXPLANATION
         print(textwrap.indent(textwrap.fill(reason, 80), "    "))
 
 
@@ -1051,7 +1051,7 @@ def update_from_remote(repo: DotfilesRepo) -> None:
     upstream = ("rev-parse", "--abbrev-ref", "-q", "@{upstream}")
     if repo.process(*upstream).returncode != 0:
         return
-    print_yellow_bold("Fetching the latest changes...")
+    print_yellow_bold(Messages.SYNC_FETCHING)
     # Not captured, so that ssh can ask for a passphrase.
     if (
         subprocess.run(
@@ -1059,18 +1059,16 @@ def update_from_remote(repo: DotfilesRepo) -> None:
         ).returncode
         != 0
     ):
-        print_red_bold("Couldn't fetch. Syncing with the local copy of the repo.")
+        print_red_bold(Messages.SYNC_FETCH_FAILED)
     counts = repo.text("rev-list", "--left-right", "--count", "HEAD...@{upstream}")
     ahead, behind = (int(count) for count in counts.split())
     if behind and ahead:
-        raise SyncError(
-            f"{repo.root} and its remote have both changed. Pull and resolve that first."
-        )
+        raise SyncError(Messages.SYNC_REMOTE_DIVERGED.format(repo=repo.root))
     if behind:
         if not prompt_yes_no(
-            f"The remote has {behind} new commits. Pull them first?", Fore.YELLOW
+            Messages.SYNC_CONFIRM_PULL.format(count=behind), Fore.YELLOW
         ):
-            raise SyncError("Pull the new commits before syncing.")
+            raise SyncError(Messages.SYNC_PULL_FIRST)
         repo.run("merge", "--ff-only", "@{upstream}")
 
 
@@ -1119,9 +1117,11 @@ def write_machine(repo: DotfilesRepo, plan: Plan, home: str) -> list[str]:
             if unchanged_since_plan(path):
                 action(installed_path(path, home))
             else:
-                failed.append(f"{path}: changed during the sync, or not readable")
+                failed.append(Messages.SYNC_CHANGED_DURING_SYNC.format(path=path))
         except PermissionError:
-            failed.append(f"{path}: no permission. Run: {sudo_hint}")
+            failed.append(
+                Messages.SYNC_NO_PERMISSION.format(path=path, command=sudo_hint)
+            )
         except (OSError, SyncError) as err:
             failed.append(f"{path}: {err}")
 
@@ -1149,11 +1149,11 @@ def write_machine(repo: DotfilesRepo, plan: Plan, home: str) -> list[str]:
 
     to_delete = plan.to_delete()
     if to_delete:
-        print_red_bold("\nThe repo deleted these files, but they're on this machine:")
+        print_red_bold(Messages.SYNC_DELETED_IN_REPO)
         for item in to_delete:
             target = installed_path(item.path, home)
             print("  " + target.replace(home + "/", "~/", 1))
-        if prompt_yes_no("Delete them from this machine too?", Fore.RED, invert=True):
+        if prompt_yes_no(Messages.SYNC_CONFIRM_DELETE, Fore.RED, invert=True):
             for item in to_delete:
                 target = installed_path(item.path, home)
                 attempt(item.path, os.remove, f"sudo {shlex.join(['rm', target])}")
@@ -1174,15 +1174,15 @@ def review(repo: DotfilesRepo, plan: Plan, tree_oid: str) -> str:
         "machine": [repo.write_tree(before), repo.write_tree(result)],
     }
     choices = [
-        ("Show the changes to the repo", "repo"),
-        ("Show the changes to this machine", "machine"),
-        ("Commit and install", "apply"),
-        ("Quit without changing anything", "quit"),
+        (Messages.SYNC_SHOW_REPO_CHANGES, "repo"),
+        (Messages.SYNC_SHOW_MACHINE_CHANGES, "machine"),
+        (Messages.SYNC_APPLY, "apply"),
+        (Messages.SYNC_QUIT, "quit"),
     ]
     if any(item.ai_merged for item in plan.items):
-        choices.insert(3, ("Discard the AI's changes", "discard-ai"))
+        choices.insert(3, (Messages.AI_DISCARD_CHANGES, "discard-ai"))
     while True:
-        choice = choose("What do you want to do?", choices)
+        choice = choose(Messages.SYNC_CHOOSE_ACTION, choices)
         if choice in diffs:
             subprocess.run(["git", "diff", *diffs[choice]], cwd=repo.root, check=False)
         else:
@@ -1200,7 +1200,7 @@ def sync_dotfiles(
     :param ai_tool: Use this AI tool, or none if it's False, instead of the one in the config.
     :return: Exit code
     """
-    print_section_header("SYNCING DOTFILES", Fore.BLUE)
+    print_section_header(Messages.SYNC_HEADER, Fore.BLUE)
     try:
         return _sync_dotfiles(dotfiles_path, home, dry_run, ai_tool)
     except SyncError as err:
@@ -1212,12 +1212,12 @@ def _sync_dotfiles(
     dotfiles_path: str, home: str, dry_run: bool, ai_tool: str | bool | None
 ) -> int:
     if not dry_run and not sys.stdin.isatty():
-        raise SyncError("--sync-dots asks questions, so it needs a terminal.")
+        raise SyncError(Messages.SYNC_NEEDS_TERMINAL)
     repo = DotfilesRepo(dotfiles_path)
     if repo.run("status", "--porcelain", "--ignore-submodules=dirty"):
-        raise SyncError(f"{repo.root} has uncommitted changes. Commit or stash them.")
+        raise SyncError(Messages.SYNC_UNCOMMITTED_CHANGES.format(repo=repo.root))
     if dry_run:
-        print_yellow_bold("Dry run: not checking the remote for new commits.")
+        print_yellow_bold(Messages.SYNC_DRY_RUN)
     else:
         update_from_remote(repo)
 
@@ -1234,13 +1234,16 @@ def _sync_dotfiles(
 
     new_ai_tool = None
     if ai_tool is None:
-        ai_tool = plan.config.get(ai.CONFIG_KEY)
+        ai_tool = plan.config.get(ConfigKeys.AI_TOOL)
         if ai_tool is None:
             ai_tool = new_ai_tool = choose_ai_tool()
     if ai_tool is not False and ai_tool not in ai.TOOLS:
         print_yellow_bold(
-            f"\nUnknown {ai.CONFIG_KEY} in the config: {ai_tool!r}. Use "
-            f"{', '.join(ai.TOOLS)} or false. Continuing without AI."
+            Messages.AI_UNKNOWN_TOOL.format(
+                config_key=ConfigKeys.AI_TOOL,
+                ai_tool=ai_tool,
+                tools=", ".join(ai.TOOLS),
+            )
         )
     elif ai_tool:
         review_with_ai(repo, plan, ai_tool)
@@ -1264,20 +1267,21 @@ def _sync_dotfiles(
         plan.discard_ai_changes()
 
     if choice == "quit":
-        raise SyncError("Nothing was changed.")
+        raise SyncError(Messages.SYNC_NOTHING_CHANGED)
     if save_choice_directly:
-        write_config({**get_config(), ai.CONFIG_KEY: new_ai_tool})
+        write_config({**get_config(), ConfigKeys.AI_TOOL: new_ai_tool})
     if changed:
         repo.save_ref(
             PRE_SYNC_REF, repo.write_tree(plan.installed), "Dotfiles before the sync"
         )
         if repo_changed and not commit_merge(repo, tree_oid):
             raise SyncError(
-                "The commit failed, so nothing was changed. Your merged files are "
-                f"saved: git -C {display_path(repo.root)} show {FAILED_MERGE_REF}"
+                Messages.SYNC_COMMIT_FAILED.format(
+                    repo=display_path(repo.root), ref=FAILED_MERGE_REF
+                )
             )
     else:
-        print_green_bold("\nThis machine and the repo are already in sync.")
+        print_green_bold(Messages.SYNC_ALREADY_IN_SYNC)
 
     failed = write_machine(repo, plan, home)
 
@@ -1303,25 +1307,26 @@ def _sync_dotfiles(
     record_sync(repo, record)
 
     if failed:
-        print_red_bold("\nThese files weren't updated:")
+        print_red_bold(Messages.SYNC_FILES_NOT_UPDATED)
         for failure in failed:
             print(f"  {failure}")
     if (
         repo_changed
         and repo.text("remote")
         and prompt_yes_no(
-            "Push commit to remote?",
+            Messages.SYNC_CONFIRM_PUSH,
             Fore.YELLOW,
         )
     ):
         push = ["git", "push", "--quiet", "--set-upstream", "origin", "HEAD"]
         if subprocess.run(push, cwd=repo.root, check=False).returncode != 0:
-            print_red_bold("git push failed!")
+            print_red_bold(Messages.PUSH_FAILED)
             return 1
-        print_green_bold("Pushed.")
+        print_green_bold(Messages.SYNC_PUSHED)
     if changed:
         print_blue_bold(
-            "\nTo see a file as it was on this machine before this sync:\n"
-            f"  git -C {display_path(repo.root)} show {PRE_SYNC_REF}:<file>"
+            Messages.SYNC_HOW_TO_UNDO.format(
+                repo=display_path(repo.root), ref=PRE_SYNC_REF
+            )
         )
     return 1 if failed else 0
