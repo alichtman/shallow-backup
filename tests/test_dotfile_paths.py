@@ -1,6 +1,8 @@
+import threading
+
 import pytest
 
-from shallow_backup import reinstall
+from shallow_backup import backup, reinstall
 from shallow_backup.backup import backup_all, backup_dotfiles
 from shallow_backup.reinstall import reinstall_all_sb, reinstall_dots_sb
 
@@ -44,6 +46,52 @@ def test_backup_path_with_spaces(sandbox, dots):
     sandbox.write_config(dotfiles={".my config": {}})
     backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
     assert (dots / ".my config").exists()
+
+
+@pytest.mark.parametrize(
+    ("copy_function", "is_folder"),
+    [("copy_dir_if_valid", True), ("copyfile_with_exception_handler", False)],
+)
+def test_backup_copies_in_parallel(
+    sandbox, dots, monkeypatch, copy_function, is_folder
+):
+    """Each copy waits for the other to start, so copying serially would time out."""
+    barrier = threading.Barrier(2, timeout=5)
+    real_copy = getattr(backup, copy_function)
+
+    def copy_after_both_start(src, dst):
+        barrier.wait()
+        real_copy(src, dst)
+
+    names = (".one", ".two")
+    for name in names:
+        path = sandbox.home / name
+        if is_folder:
+            path.mkdir()
+            path = path / "file"
+        path.write_text(name)
+    sandbox.write_config(dotfiles={name: {} for name in names})
+    monkeypatch.setattr(backup, copy_function, copy_after_both_start)
+
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+
+    for name in names:
+        path = dots / name / "file" if is_folder else dots / name
+        assert path.read_text() == name
+
+
+def test_backup_continues_after_a_folder_fails(sandbox, dots, capsys):
+    """.config can't be copied, since backing up .config/tool creates it first."""
+    (sandbox.home / ".config" / "tool").mkdir(parents=True)
+    (sandbox.home / ".config" / "tool" / "file").write_text("tool")
+    (sandbox.home / ".zshenv").write_text("zsh")
+    sandbox.write_config(dotfiles={".config": {}, ".config/tool": {}, ".zshenv": {}})
+
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+
+    assert "Error copying:" in capsys.readouterr().out
+    assert (dots / ".config" / "tool" / "file").read_text() == "tool"
+    assert (dots / ".zshenv").read_text() == "zsh"
 
 
 def test_backup_dry_run(sandbox, dots, capsys):

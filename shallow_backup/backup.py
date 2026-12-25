@@ -1,6 +1,6 @@
 import json
-import multiprocessing as mp
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shlex import quote
 from shutil import copyfile
@@ -66,57 +66,45 @@ def backup_dotfiles(
             dot_path_pairs.append((installed_dotfile_path, backup_dotfile_path))
 
     # Separate dotfiles and dotfolders
-    dotfolders_mp_in = []
-    dotfiles_mp_in = []
+    dotfolder_pairs = []
+    dotfile_pairs = []
     for path_pair in dot_path_pairs:
         installed_path = path_pair[0]
         if os.path.isdir(installed_path):
-            dotfolders_mp_in.append(path_pair)
+            dotfolder_pairs.append(path_pair)
         else:
-            dotfiles_mp_in.append(path_pair)
+            dotfile_pairs.append(path_pair)
 
     # Print source -> dest info
     if verbose:
         print_yellow_bold("Dotfiles:")
-        for source, dest in dotfiles_mp_in:
+        for source, dest in dotfile_pairs:
             print_dry_run_copy_info(source, dest)
 
         print_yellow_bold("\nDotfolders:")
-        for source, dest in dotfolders_mp_in:
+        for source, dest in dotfolder_pairs:
             print_dry_run_copy_info(source, dest)
 
         if dry_run:
             return
 
     # Fix https://github.com/alichtman/shallow-backup/issues/230
-    for dest_path in [path_pair[1] for path_pair in dotfiles_mp_in + dotfolders_mp_in]:
+    for dest_path in [path_pair[1] for path_pair in dotfile_pairs + dotfolder_pairs]:
         # print(f"Creating: {os.path.split(dest_path)[0]}")
         safe_mkdir(os.path.split(dest_path)[0])
 
-    with mp.Pool(mp.cpu_count()):
+    # Copying is I/O bound, so threads are enough. list() waits for each batch to
+    # finish, and re-raises any unexpected exception from a worker.
+    with ThreadPoolExecutor() as executor:
         print_blue_bold("Backing up dotfolders...")
-        for x in dotfolders_mp_in:
-            p = mp.Process(
-                target=copy_dir_if_valid,
-                args=(
-                    x[0],
-                    x[1],
-                ),
-            )
-            p.start()
-            p.join()
+        list(executor.map(lambda pair: copy_dir_if_valid(*pair), dotfolder_pairs))
 
         print_blue_bold("Backing up dotfiles...")
-        for x in dotfiles_mp_in:
-            p = mp.Process(
-                target=copyfile_with_exception_handler,
-                args=(
-                    x[0],
-                    x[1],
-                ),
+        list(
+            executor.map(
+                lambda pair: copyfile_with_exception_handler(*pair), dotfile_pairs
             )
-            p.start()
-            p.join()
+        )
 
 
 def backup_configs(

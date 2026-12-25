@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess as sp
 import sys
 from pathlib import Path
@@ -224,7 +223,7 @@ def copy_dir_if_valid(source_dir, backup_path):
         return
     try:
         copytree(source_dir, backup_path, symlinks=False)
-    except shutil.Error:
+    except OSError:
         print_path_red("Error copying:", source_dir)
 
 
