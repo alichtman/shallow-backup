@@ -1,5 +1,6 @@
 import os
 import sys
+
 from .testing_utility_functions import (
     FAKE_HOME_DIR,
     clean_up_dirs_and_env_vars,

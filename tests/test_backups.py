@@ -1,18 +1,19 @@
 import os
 import sys
 from pathlib import Path
+
 from .testing_utility_functions import (
     BACKUP_DEST_DIR,
-    FAKE_HOME_DIR,
     DOTFILES,
-    setup_dirs_and_env_vars_and_create_config,
+    FAKE_HOME_DIR,
     clean_up_dirs_and_env_vars,
+    setup_dirs_and_env_vars_and_create_config,
 )
 
 sys.path.insert(0, "../shallow_backup")
 from shallow_backup.backup import backup_dotfiles
-from shallow_backup.utils import safe_mkdir
 from shallow_backup.config import get_config, write_config
+from shallow_backup.utils import safe_mkdir
 
 TEST_TEXT_CONTENT = "THIS IS TEST CONTENT FOR THE DOTFILES"
 
@@ -68,7 +69,7 @@ class TestBackupMethods:
         # Set false backup condition of all files.
         config = get_config()
         print(config["dotfiles"])
-        for dot, _ in config["dotfiles"].items():
+        for dot in config["dotfiles"]:
             config["dotfiles"][dot][
                 "backup_condition"
             ] = "[[ $(uname -s) == 'Made Up OS' ]]"

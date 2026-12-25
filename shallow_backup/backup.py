@@ -1,21 +1,23 @@
-import os
 import json
-from colorama import Fore
 import multiprocessing as mp
-from shlex import quote
+import os
 from pathlib import Path
+from shlex import quote
 from shutil import copyfile
-from .utils import *
-from .printing import *
+
+from colorama import Fore
+
 from .compatibility import *
 from .config import get_config
+from .printing import *
+from .utils import *
 
 
 def backup_dotfiles(
     backup_dest_path,
     dry_run=False,
     verbose=False,
-    home_path=os.path.expanduser("~"),
+    home_path=None,
     skip=False,
 ):
     """
@@ -26,6 +28,9 @@ def backup_dotfiles(
     :param home_path: Path where dotfiles will be found. $HOME by default.
     :param dry_run: Flag for determining if debug info should be shown or copying should occur.
     """
+    if home_path is None:
+        home_path = os.path.expanduser("~")
+
     print_section_header("DOTFILES", Fore.BLUE)
     if not dry_run:
         overwrite_dir_prompt_if_needed(backup_dest_path, skip)
@@ -171,9 +176,8 @@ def backup_packages(
     print_pkg_mgr_backup("brew")
     dest = f"{backup_path}/brew_list.txt"
     command = f"brew bundle dump --file {quote(dest)}"
-    if not dry_run:
-        if not run_cmd(command):
-            print_yellow("brew package manager not found.")
+    if not dry_run and not run_cmd(command):
+        print_yellow("brew package manager not found.")
 
     # ruby
     print_pkg_mgr_backup("gem")
@@ -233,7 +237,7 @@ def backup_packages(
     # system installs
     print_pkg_mgr_backup("System Applications")
     applications_path = get_applications_dir()
-    command = "ls {}".format(applications_path)
+    command = f"ls {applications_path}"
     dest = f"{backup_path}/system_apps_list.txt"
     run_cmd_if_no_dry_run(command, dest, dry_run)
 
@@ -251,7 +255,7 @@ def backup_fonts(
         fonts = [
             os.path.join(fonts_path, font)
             for font in os.listdir(fonts_path)
-            if font.endswith(".otf") or font.endswith(".ttf")
+            if font.endswith((".otf", ".ttf"))
         ]
 
         for font in fonts:

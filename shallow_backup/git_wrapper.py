@@ -1,5 +1,5 @@
 import os
-import readline  # Imported to support arrow key navigation during input
+import readline  # noqa: F401 - imported to support arrow key navigation during input
 import subprocess
 import sys
 import traceback
@@ -47,7 +47,7 @@ def git_set_remote(repo, remote_url):
     """
     Sets git repo upstream URL and fast-forwards history.
     """
-    print_path_yellow("Setting remote URL to:", "{}...".format(remote_url))
+    print_path_yellow("Setting remote URL to:", f"{remote_url}...")
 
     try:
         origin = repo.create_remote("origin", remote_url)
@@ -82,8 +82,7 @@ def create_gitignore(dir_path, key: str):
             # This next line will never be hit, but it is here to silence the lint about files_to_ignore possibly being unset.
             sys.exit(1)
     with open(os.path.join(dir_path, ".gitignore"), "w+") as f:
-        for ignore in files_to_ignore:
-            f.write("{}\n".format(ignore))
+        f.writelines(f"{ignore}\n" for ignore in files_to_ignore)
 
 
 def safe_git_init(dir_path) -> tuple[git.Repo, bool]:
@@ -159,8 +158,6 @@ def install_trufflehog_git_hook(repo: git.Repo):
         with open(precommit_file, "w+") as f:
             f.write(trufflehog_hook_text)
 
-        pass
-
     if not which("trufflehog"):
         print_red_bold(
             "trufflehog (https://github.com/trufflesecurity/trufflehog) is not installed. Please install it to continue."
@@ -226,7 +223,9 @@ def git_add_all_commit_push(repo: git.Repo, dry_run: bool = False):
             print_yellow_bold("Dry run: Would have made a commit!")
             return
         print_yellow_bold("Making new commit...")
-        process = subprocess.run(["git", "commit", "--verbose"], cwd=repo.working_dir)
+        process = subprocess.run(
+            ["git", "commit", "--verbose"], cwd=repo.working_dir, check=False
+        )
         if process.returncode != 0:
             print_red_bold(
                 "Failed to make a commit. The two most likely reasons for this are:\n\t1. No commit message was provided.\n\t2. trufflehog detected secrets in the commit.\nPlease resolve ths issue and try again."
@@ -238,24 +237,23 @@ def git_add_all_commit_push(repo: git.Repo, dry_run: bool = False):
         if prompt_yes_no(
             "Push commit to remote? Did you check for secrets carefully? trufflehog is not perfect...",
             Fore.YELLOW,
-        ):
-            if "origin" in [remote.name for remote in repo.remotes]:
-                print_path_yellow(
-                    "Pushing to remote:",
-                    f"{repo.remotes.origin.url}[origin/{repo.active_branch.name}]...",
-                )
-                repo.git.fetch()
-                try:
-                    repo.git.push("--set-upstream", "origin", "HEAD")
-                except GitCommandError as e:
-                    if "non-fast-forward" in str(e):
-                        print_red_bold(
-                            "git push failed! The remote has commits that your local branch doesn't have yet.\n"
-                            "Run 'git pull' in your backup repo to integrate the remote changes, then try again."
-                        )
-                    else:
-                        print_red_bold("git push failed!")
-                    print_red_bold("Exception:\n" + traceback.format_exc())
+        ) and "origin" in [remote.name for remote in repo.remotes]:
+            print_path_yellow(
+                "Pushing to remote:",
+                f"{repo.remotes.origin.url}[origin/{repo.active_branch.name}]...",
+            )
+            repo.git.fetch()
+            try:
+                repo.git.push("--set-upstream", "origin", "HEAD")
+            except GitCommandError as e:
+                if "non-fast-forward" in str(e):
+                    print_red_bold(
+                        "git push failed! The remote has commits that your local branch doesn't have yet.\n"
+                        "Run 'git pull' in your backup repo to integrate the remote changes, then try again."
+                    )
+                else:
+                    print_red_bold("git push failed!")
+                print_red_bold("Exception:\n" + traceback.format_exc())
     else:
         print_yellow_bold("No changes to commit...")
 

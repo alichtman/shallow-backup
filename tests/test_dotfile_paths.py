@@ -32,6 +32,13 @@ def test_absolute_path_round_trip(sandbox, dots):
     assert source.read_text() == "original"
 
 
+def test_backup_defaults_to_home(sandbox, dots):
+    (sandbox.home / ".zshenv").write_text("zsh")
+    sandbox.write_config(dotfiles={".zshenv": {}})
+    backup_dotfiles(str(dots), skip=True)
+    assert (dots / ".zshenv").read_text() == "zsh"
+
+
 def test_backup_path_with_spaces(sandbox, dots):
     (sandbox.home / ".my config").write_text("data")
     sandbox.write_config(dotfiles={".my config": {}})

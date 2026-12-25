@@ -1,11 +1,12 @@
 import os
-import sys
+import readline  # noqa: F401 - imported to support arrow key navigation during input
+
 import inquirer
-import readline
-from .utils import *
-from .printing import *
+
 from .config import *
 from .git_wrapper import git_set_remote, move_git_repo
+from .printing import *
+from .utils import *
 from .utils import check_if_path_is_valid_dir
 
 
@@ -74,13 +75,13 @@ def add_to_config_prompt():
 
     # Prompt until we get a valid path.
     while True:
-        print_green_bold("Enter a path to add to {}:".format(section))
+        print_green_bold(f"Enter a path to add to {section}:")
         expanded_path = expand_to_abs_path(input())
         split_path = expanded_path.split("/")
 
         # Check if path exists.
         if not os.path.exists(expanded_path):
-            print_red_bold("ERR: {} doesn't exist.".format(expanded_path))
+            print_red_bold(f"ERR: {expanded_path} doesn't exist.")
             continue
 
         if section == "dots":
@@ -99,7 +100,7 @@ def add_to_config_prompt():
             dir_name = input()
             config_key = "config_mapping"
             to_add_to_cfg = (expanded_path, dir_name)
-            print_blue_bold("Adding {} to config backup.".format(expanded_path))
+            print_blue_bold(f"Adding {expanded_path} to config backup.")
 
             # Get dictionary of {path_to_backup: dest, ...}
             config_path_dict = config[config_key]
@@ -139,7 +140,7 @@ def remove_from_config_prompt():
         )
     ]
     path_to_remove = inquirer.prompt(path_prompt).get("choice")
-    print_blue_bold("Removing {} from backup...".format(path_to_remove))
+    print_blue_bold(f"Removing {path_to_remove} from backup...")
     del config[section][path_to_remove]
     write_config(config)
 
@@ -181,4 +182,4 @@ def main_menu_prompt():
         if choice:
             return choice.strip().lower()
 
-    raise Exception("ERR: Invalid choice.")
+    raise ValueError("ERR: Invalid choice.")
