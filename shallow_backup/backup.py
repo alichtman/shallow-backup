@@ -2,6 +2,7 @@ import os
 import json
 from colorama import Fore
 import multiprocessing as mp
+from shlex import quote
 from pathlib import Path
 from shutil import copyfile
 from .utils import *
@@ -168,8 +169,8 @@ def backup_packages(
 
     # brew
     print_pkg_mgr_backup("brew")
-    command = f"brew bundle dump --file {backup_path}/brew_list.txt"
     dest = f"{backup_path}/brew_list.txt"
+    command = f"brew bundle dump --file {quote(dest)}"
     if not dry_run:
         if not run_cmd(command):
             print_yellow("brew package manager not found.")

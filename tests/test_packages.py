@@ -1,4 +1,5 @@
 import json
+import shlex
 
 import pytest
 
@@ -120,3 +121,21 @@ def test_reinstall_exits_without_a_backup(packages):
     with pytest.raises(SystemExit) as error:
         reinstall_packages_sb(str(packages))
     assert error.value.code == 1
+
+
+def test_commands_quote_paths_with_spaces(sandbox, saved_packages, monkeypatch):
+    path = saved_packages.rename(sandbox.backup / "my packages")
+    arguments = []
+
+    def record(command):
+        arguments.extend(shlex.split(command))
+
+    monkeypatch.setattr("shallow_backup.reinstall.run_cmd", record)
+    reinstall_packages_sb(str(path))
+    for manager in ("brew", "gem", "cargo", "pip", "pip3", "npm"):
+        assert f"{path}/{manager}_list.txt" in arguments
+
+    arguments.clear()
+    monkeypatch.setattr("shallow_backup.backup.run_cmd", record)
+    backup_packages(str(path), skip=True)
+    assert f"{path}/brew_list.txt" in arguments
