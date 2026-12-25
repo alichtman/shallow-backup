@@ -46,8 +46,9 @@ CURSOR = r"> +(?:\[.\] +)?(\S[^\r\n]*?) *\r?\n"
 # Keeps the settings of both sides, and the repo's value if both have the same setting.
 FAKE_CLAUDE = """\
 import json, pathlib, re, sys
-assert sys.stdin.isatty() and "BRIEF.md" in sys.argv[-1]
-paths = re.findall(r"^### `(\\d+)/`: `(.*)`$", open("BRIEF.md").read(), re.MULTILINE)
+assert sys.stdin.isatty()
+brief = pathlib.Path(re.fullmatch("Read (/.*) and follow it\\\\.", sys.argv[-1])[1])
+paths = re.findall(r"^### `(\\d+)/`: `(.*)`$", brief.read_text(), re.MULTILINE)
 reasons = {}
 for number, path in paths:
     merged = pathlib.Path(number, "merged")

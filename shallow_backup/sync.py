@@ -911,6 +911,14 @@ def review_with_ai(repo: DotfilesRepo, plan: Plan, key: str) -> None:
             )
             return
         if secrets:
+            if ai.BRIEF_NAME in secrets:
+                secrets.remove(ai.BRIEF_NAME)
+                print_yellow_bold(
+                    "\nThe commit messages may contain a secret, so they're not sent to "
+                    f"{tool.name}."
+                )
+                for file in files:
+                    file.history = []
             left_out += [(path, "may contain a secret") for path in sorted(secrets)]
             files = [file for file in files if file.path not in secrets]
             ai.write_review(directory, files)

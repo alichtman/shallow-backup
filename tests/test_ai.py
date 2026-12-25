@@ -162,6 +162,25 @@ def test_files_with_secrets_are_left_out(env, answers, claude, monkeypatch, caps
     assert not (seen / "2").exists()
 
 
+def test_commit_messages_with_secrets_are_left_out(
+    env,  # noqa: F811
+    answers,  # noqa: F811
+    claude,
+    monkeypatch,
+    capsys,
+):
+    conflicted(env)
+    seen = claude(RESOLVE)
+    monkeypatch.setattr(ai, "find_secrets", lambda directory, files: {ai.BRIEF_NAME})
+    answers.update(yes_no=[True], choose=["apply"])
+    assert env.sync() == 0
+    assert "commit messages may contain a secret" in capsys.readouterr().out
+    brief = (seen / "BRIEF.md").read_text()
+    assert "`1/`: `.a`" in brief
+    assert "why the repo changed" not in brief
+    assert env.committed(".a") == "resolved\n"
+
+
 def test_private_files_are_left_out(env, answers, claude):  # noqa: F811
     conflicted(env, path=".pypirc")
     seen = claude(RESOLVE)

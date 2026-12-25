@@ -68,15 +68,18 @@ PRIVATE_NAMES = (
     "id_*",
 )
 
-PROMPT = "Read BRIEF.md in this directory and follow it."
+# The instructions are in a file, because the prompt is shown to the user when the tool
+# opens, and other users on this machine may be able to see a command's arguments.
+BRIEF_NAME = "BRIEF.md"
+PROMPT = "Read {path} and follow it."
 
-BRIEF = """\
+BRIEF_TEMPLATE = """\
 # Review a dotfiles sync
 
 `shallow-backup` is syncing dotfiles between this machine and a git repo that other
 machines use too. It already did a three-way merge. Review the files below with the user.
 
-Each file has a numbered directory with these copies:
+Each file has a numbered directory, next to this brief, with these copies:
 
 - `merged`: the result of the merge. Edit this one.
 - `repo` and `this-machine`: the two versions it was merged from.
@@ -158,12 +161,14 @@ def write_review(directory: Path, files: list[ReviewFile]) -> None:
         if file.history:
             log = "\n".join(f"- {line}" for line in file.history)
             listing.append(f"Recent commits:\n\n{log}\n")
-    (directory / "BRIEF.md").write_text(BRIEF.format(files="\n".join(listing).strip()))
+    brief = BRIEF_TEMPLATE.format(files="\n".join(listing).strip())
+    (directory / BRIEF_NAME).write_text(brief)
 
 
 def find_secrets(directory: Path, files: list[ReviewFile]) -> set[str] | None:
-    """Paths of the reviewed files where trufflehog finds a possible secret in any version.
-    Returns None if the scan didn't work."""
+    """Paths of the reviewed files where trufflehog finds a possible secret in any version,
+    and BRIEF_NAME if there's one in the commit messages. Returns None if the scan didn't
+    work."""
     # Don't verify: that sends the secrets out, and a false alarm only means that a file
     # isn't reviewed.
     command = ["trufflehog", "filesystem", str(directory), "--json"]
@@ -186,18 +191,18 @@ def find_secrets(directory: Path, files: list[ReviewFile]) -> set[str] | None:
         number = path.split("/")[0]
         if number.isdigit():
             found.add(files[int(number) - 1].path)
+        elif path == BRIEF_NAME:
+            found.add(BRIEF_NAME)
     return found
 
 
 def launch(tool: Tool, directory: Path) -> bool:
     """Run the tool until the user exits it. Returns False if it didn't work."""
+    # An absolute path: only a shell expands ~.
+    prompt = PROMPT.format(path=directory.absolute() / BRIEF_NAME)
     try:
-        return (
-            subprocess.run(
-                [*tool.command, PROMPT], cwd=directory, check=False
-            ).returncode
-            == 0
-        )
+        result = subprocess.run([*tool.command, prompt], cwd=directory, check=False)
+        return result.returncode == 0
     except OSError:
         return False
 
