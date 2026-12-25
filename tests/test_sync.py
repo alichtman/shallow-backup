@@ -1,0 +1,525 @@
+import json
+import os
+import subprocess
+
+import pytest
+
+from shallow_backup import sync
+from shallow_backup.sync import (
+    CONFLICT,
+    FROM_MACHINE,
+    FROM_REPO,
+    MERGED,
+    NEW,
+    SAME,
+    DotfilesRepo,
+    make_plan,
+    record_matching_files,
+    sync_dotfiles,
+)
+
+CONFIG = ".config/shallow-backup.json"
+LINES = "".join(f"line {i}\n" for i in range(20))
+
+
+def write(directory, files):
+    for path, contents in files.items():
+        file = directory / path
+        if contents is None:
+            file.unlink()
+        else:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(contents)
+
+
+def config_text(entries, ignore=()):
+    if not isinstance(entries, dict):
+        entries = {entry: {} for entry in entries}
+    return json.dumps(
+        {
+            "dotfiles": {**entries, CONFIG: {}},
+            "dotfiles-gitignore": list(ignore),
+            "ai_tool": False,
+        },
+        indent=2,
+    )
+
+
+class Env:
+    """A dotfiles repo and a fake home directory."""
+
+    def __init__(self, tmp_path):
+        self.home = tmp_path / "home"
+        self.dots = tmp_path / "backup" / "dotfiles"
+        self.root = self.dots
+        self.home.mkdir()
+        self.dots.mkdir(parents=True)
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", *args], cwd=self.root, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    def init(self):
+        self.git("init", "-q", "-b", "main")
+
+    def commit(self, files, message="change"):
+        write(self.dots, files)
+        self.git("add", "-A", "-f")
+        self.git("commit", "-q", "-m", message)
+
+    def install(self, files):
+        write(self.home, files)
+
+    def config(self):
+        file = self.home / CONFIG
+        return json.loads(file.read_text()) if file.exists() else {"dotfiles": {}}
+
+    def plan(self):
+        return make_plan(
+            DotfilesRepo(str(self.dots)), str(self.home), self.config(), CONFIG
+        )
+
+    def kinds(self):
+        return {i.path: i.kind for i in self.plan().items if i.kind != SAME}
+
+    def record(self):
+        record_matching_files(str(self.dots), str(self.home))
+
+    def sync(self, **kwargs):
+        return sync_dotfiles(str(self.dots), str(self.home), **kwargs)
+
+    def installed(self, path):
+        file = self.home / path
+        return file.read_text() if file.exists() else None
+
+    def committed(self, path):
+        result = subprocess.run(
+            ["git", "show", f"HEAD:{path}"],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return result.stdout if result.returncode == 0 else None
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    git_config = tmp_path / "gitconfig"
+    git_config.write_text("[user]\nname = Test\nemail = test@example.com\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(git_config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_EDITOR", "true")
+    env = Env(tmp_path)
+    env.init()
+    monkeypatch.setattr(sync, "get_config", env.config)
+    monkeypatch.setattr(sync, "config_repo_path", lambda: CONFIG)
+    monkeypatch.setattr(sync, "install_trufflehog_git_hook", lambda repo: None)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    return env
+
+
+@pytest.fixture
+def answers(monkeypatch):
+    """Answers to prompts. Any prompt that a test doesn't expect fails the test."""
+    given = {"choose": [], "yes_no": [], "new": None}
+
+    def choose(message, choices):
+        answer = given["choose"].pop(0)
+        assert answer in [value for _, value in choices], message
+        return answer
+
+    def choose_new_files(plan):
+        new = plan.of_kind(NEW)
+        if new:
+            assert given["new"] is not None, [item.path for item in new]
+        for item in new:
+            if item.path not in given["new"]:
+                item.merged = None
+
+    monkeypatch.setattr(sync, "choose", choose)
+    monkeypatch.setattr(sync, "choose_new_files", choose_new_files)
+    monkeypatch.setattr(
+        sync, "prompt_yes_no", lambda *args, **kwargs: given["yes_no"].pop(0)
+    )
+    return given
+
+
+def outdated_machine(env):
+    """
+    A real sync that went wrong with --backup-dots: the laptop was last synced months ago,
+    and had a few changes of its own.
+    """
+    old_config = config_text([".zshrc", ".rofi", ".nvim", ".jrnl", ".fastfetch"])
+    old = {
+        CONFIG: old_config,
+        ".zshrc": LINES,
+        ".rofi/config": "rofi\n",
+        ".nvim/illuminate.lua": "illuminate\n",
+        ".nvim/lock.json": "old\n",
+        ".jrnl": "encrypt: true\n",
+    }
+    env.commit(old)
+    env.install(old)
+    new_config = config_text([".zshrc", ".nvim", ".jrnl", ".fastfetch", ".brewfile"])
+    env.commit(
+        {
+            CONFIG: new_config,
+            ".zshrc": LINES.replace("line 15\n", "faster nvm\n"),
+            ".rofi/config": None,
+            ".nvim/illuminate.lua": None,
+            ".nvim/highlight.lua": "highlight\n",
+            ".nvim/lock.json": "repo\n",
+            ".fastfetch": "fastfetch\n",
+            ".brewfile": "brew\n",
+        }
+    )
+    env.install(
+        {
+            ".zshrc": "homebrew path\n" + LINES,
+            ".jrnl": "encrypt: false\n",
+            ".nvim/lock.json": "laptop\n",
+            ".nvim/session": "shell history\n",
+        }
+    )
+
+
+EXPECTED = {
+    CONFIG: FROM_REPO,
+    ".zshrc": MERGED,
+    ".rofi/config": FROM_REPO,
+    ".nvim/illuminate.lua": FROM_REPO,
+    ".nvim/highlight.lua": FROM_REPO,
+    ".nvim/lock.json": CONFLICT,
+    ".nvim/session": NEW,
+    ".jrnl": FROM_MACHINE,
+    ".fastfetch": FROM_REPO,
+    ".brewfile": FROM_REPO,
+}
+
+
+def test_outdated_machine_without_a_record(env):
+    outdated_machine(env)
+    assert env.kinds() == EXPECTED
+    assert env.plan().guessed
+
+
+def test_sync_outdated_machine(env, answers):
+    outdated_machine(env)
+    answers["choose"] = ["repo", "repo", "machine", "apply"]
+    answers["new"] = []
+    answers["yes_no"] = [True]
+    assert env.sync() == 0
+
+    assert env.installed(".zshrc") == env.committed(".zshrc")
+    assert env.installed(".zshrc").startswith("homebrew path\n")
+    assert "faster nvm\n" in env.installed(".zshrc")
+    assert env.committed(".jrnl") == "encrypt: false\n"
+    assert env.installed(".nvim/lock.json") == "repo\n"
+    assert env.installed(".nvim/highlight.lua") == "highlight\n"
+    assert env.installed(".fastfetch") == "fastfetch\n"
+    assert env.installed(".brewfile") == "brew\n"
+    assert env.installed(".rofi/config") is None
+    assert env.installed(".nvim/illuminate.lua") is None
+    # A declined file stays on the machine and out of the repo, also in the next sync.
+    assert env.committed(".nvim/session") is None
+    assert env.kinds() == {".nvim/session": NEW}
+    assert env.installed(".nvim/session") == "shell history\n"
+    # The versions from before the sync can be recovered.
+    assert env.git("show", f"{sync.PRE_SYNC_REF}:.nvim/lock.json") == "laptop"
+    assert env.git("status", "--porcelain") == ""
+
+
+def test_dry_run_changes_nothing(env, answers):
+    outdated_machine(env)
+    before = env.git("rev-parse", "HEAD")
+    assert env.sync(dry_run=True) == 0
+    assert env.git("rev-parse", "HEAD") == before
+    assert env.git("for-each-ref", "refs/shallow-backup") == ""
+    assert env.git("status", "--porcelain") == ""
+    assert env.installed(".rofi/config") == "rofi\n"
+
+
+def test_quit_changes_nothing(env, answers):
+    outdated_machine(env)
+    before = env.git("rev-parse", "HEAD")
+    answers.update(choose=["machine", "quit"], new=[".nvim/session"])
+    assert env.sync() == 1
+    assert env.git("rev-parse", "HEAD") == before
+    assert env.git("status", "--porcelain") == ""
+    assert env.installed(".zshrc") == "homebrew path\n" + LINES
+
+
+def simple(env, files, **config):
+    files = {CONFIG: config_text([".a", ".dir"], **config), **files}
+    env.commit(files)
+    env.install(files)
+    env.record()
+
+
+def test_failed_commit_restores_the_repo(env, answers):
+    simple(env, {".a": "1\n"})
+    env.install({".a": "2\n"})
+    hook = env.dots / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    before = env.git("rev-parse", "HEAD")
+    answers["choose"] = ["apply"]
+    assert env.sync() == 1
+    assert env.git("rev-parse", "HEAD") == before
+    assert env.git("status", "--porcelain") == ""
+    assert env.git("show", f"{sync.FAILED_MERGE_REF}:.a") == "2"
+    # The change is still seen as this machine's.
+    assert env.kinds() == {".a": FROM_MACHINE}
+
+
+def test_record_tells_a_revert_from_an_outdated_file(env):
+    simple(env, {".a": "1\n"})
+    env.commit({".a": "2\n"})
+    assert env.kinds() == {".a": FROM_REPO}
+    env.install({".a": "2\n"})
+    env.record()
+    env.install({".a": "1\n"})
+    # Without the record, this would look like an outdated file.
+    assert env.kinds() == {".a": FROM_MACHINE}
+
+
+def test_file_deleted_on_machine(env, answers):
+    simple(env, {".a": "1\n", ".dir/b": "b\n"})
+    env.install({".dir/b": None})
+    assert env.kinds() == {".dir/b": FROM_MACHINE}
+    answers["choose"] = ["apply"]
+    assert env.sync() == 0
+    assert env.committed(".dir/b") is None
+
+
+def test_declined_deletion_is_asked_again(env, answers):
+    simple(env, {".a": "1\n", ".dir/b": "b\n"})
+    env.commit({".dir/b": None})
+    answers.update(choose=["apply"], yes_no=[False])
+    assert env.sync() == 0
+    assert env.installed(".dir/b") == "b\n"
+    assert env.committed(".dir/b") is None
+    assert env.kinds() == {".dir/b": FROM_REPO}
+
+
+def test_edited_on_machine_but_deleted_in_repo(env, answers):
+    simple(env, {".a": "1\n"})
+    env.commit({".a": None})
+    env.install({".a": "2\n"})
+    assert env.kinds() == {".a": CONFLICT}
+    answers["choose"] = ["machine", "apply"]
+    assert env.sync() == 0
+    assert env.committed(".a") == "2\n"
+    assert env.kinds() == {}
+
+
+def test_edit_conflict(env, answers, monkeypatch, tmp_path):
+    simple(env, {".a": "1\n"})
+    env.commit({".a": "repo\n"})
+    env.install({".a": "machine\n"})
+    editor = tmp_path / "editor"
+    # Leaves the markers in the first time.
+    editor.write_text(
+        f'#!/bin/sh\n[ -e {tmp_path}/ran ] && echo resolved > "$1"\ntouch {tmp_path}/ran\n'
+    )
+    editor.chmod(0o755)
+    monkeypatch.setenv("EDITOR", str(editor))
+    answers["choose"] = ["edit", "edit", "apply"]
+    assert env.sync() == 0
+    assert env.committed(".a") == env.installed(".a") == "resolved\n"
+
+
+def test_binary_conflict_cannot_be_edited(env):
+    simple(env, {".a": "1\0\n"})
+    env.commit({".a": "2\0\n"})
+    env.install({".a": "3\0\n"})
+    (item,) = env.plan().of_kind(CONFLICT)
+    assert item.conflict_text is None
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write to read-only files")
+def test_failed_install_is_retried(env, answers):
+    simple(env, {".a": "1\n"})
+    env.commit({".a": "2\n"})
+    (env.home / ".a").chmod(0o444)
+    answers["choose"] = ["apply"]
+    assert env.sync() == 1
+    assert env.installed(".a") == "1\n"
+    assert env.kinds() == {".a": FROM_REPO}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read everything")
+def test_unreadable_files_are_not_deleted(env):
+    simple(env, {".a": "1\n", ".dir/b": "b\n"})
+    env.install({".a": "2\n"})
+    (env.home / ".dir").chmod(0)
+    try:
+        assert env.kinds() == {".a": FROM_MACHINE}
+        assert any(".dir" in warning for warning in env.plan().warnings)
+    finally:
+        (env.home / ".dir").chmod(0o755)
+
+
+def test_ignored_files_and_nested_repos_are_skipped(env):
+    simple(env, {".dir/b": "b\n", ".gitignore": "secret\n"}, ignore=[".dir/history"])
+    env.install({f".dir/{name}": "x\n" for name in ("secret", "history", "new")})
+    env.install({".dir/plugin/.git/HEAD": "x\n", ".dir/plugin/file": "x\n"})
+    assert env.kinds() == {".dir/new": NEW}
+
+
+def test_warns_about_gitignore_rules_missing_from_config(env):
+    simple(env, {".gitignore": "kept\nlost\n"}, ignore=["kept"])
+    (warning,) = [w for w in env.plan().warnings if "gitignore" in w]
+    assert "lost" in warning and "kept" not in warning
+
+
+def test_conditions(env):
+    entries = {
+        ".no_backup": {"backup_condition": "false"},
+        ".no_reinstall": {"reinstall_condition": "false"},
+    }
+    files = {CONFIG: config_text(entries), ".no_backup": "1\n", ".no_reinstall": "1\n"}
+    env.commit(files)
+    env.install(files)
+    env.record()
+    env.install({".no_backup": "machine\n"})
+    env.commit({".no_reinstall": "repo\n"})
+    plan = env.plan()
+    assert plan.merged_tree() == DotfilesRepo(str(env.dots)).dotfiles_tree("HEAD")
+    assert ".no_reinstall" not in [item.path for item in plan.to_install()]
+
+
+def test_install_keeps_symlinks_and_executable_bit(env, answers):
+    simple(env, {".a": "1\n"})
+    (env.home / "real").write_text("1\n")
+    (env.home / ".a").unlink()
+    (env.home / ".a").symlink_to(env.home / "real")
+    (env.dots / ".a").chmod(0o755)
+    env.commit({".a": "2\n"})
+    answers["choose"] = ["apply"]
+    assert env.sync() == 0
+    assert (env.home / ".a").is_symlink()
+    assert (env.home / "real").read_text() == "2\n"
+    assert os.access(env.home / "real", os.X_OK)
+
+
+def test_dirty_repo_is_refused(env, answers):
+    simple(env, {".a": "1\n"})
+    write(env.dots, {".a": "uncommitted\n"})
+    assert env.sync() == 1
+    assert (env.dots / ".a").read_text() == "uncommitted\n"
+
+
+def test_needs_a_terminal(env, answers, monkeypatch):
+    simple(env, {".a": "1\n"})
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
+    assert env.sync() == 1
+
+
+def test_dotfiles_inside_the_backup_repo(env, answers):
+    """Without a separate dotfiles repo, the rest of the backup must not change."""
+    subprocess.run(["rm", "-rf", str(env.dots / ".git")], check=True)
+    env.root = env.dots.parent
+    env.init()
+    write(env.root, {"packages/brew.txt": "brew\n"})
+    simple(env, {".a": "1\n", ".dir/b": "b\n"}, ignore=[".dir/history"])
+    env.install({".a": "2\n", ".dir/history": "x\n"})
+    assert env.kinds() == {".a": FROM_MACHINE}
+    answers["choose"] = ["apply"]
+    assert env.sync() == 0
+    assert env.committed("dotfiles/.a") == "2\n"
+    assert env.committed("dotfiles/.dir/b") == "b\n"
+    assert env.committed("packages/brew.txt") == "brew\n"
+
+
+def test_absolute_paths(env, tmp_path, answers):
+    outside = tmp_path / "etc" / "zshenv"
+    write(tmp_path, {"etc/zshenv": "1\n"})
+    repo_path = f":{str(outside)[1:]}"
+    files = {CONFIG: config_text([str(outside)])}
+    env.install(files)
+    env.commit({**files, repo_path: "1\n"})
+    env.record()
+    env.commit({repo_path: "2\n"})
+    assert env.kinds() == {repo_path: FROM_REPO}
+    answers["choose"] = ["apply"]
+    assert env.sync() == 0
+    assert outside.read_text() == "2\n"
+
+
+def test_pulls_and_pushes(env, answers, tmp_path):
+    simple(env, {".a": LINES})
+    remote = tmp_path / "remote.git"
+    env.git("clone", "-q", "--bare", ".", str(remote))
+    env.git("remote", "add", "origin", str(remote))
+    env.git("push", "-q", "-u", "origin", "main")
+    env.commit({".a": LINES + "from the other computer\n"})
+    env.git("push", "-q")
+    env.git("reset", "-q", "--hard", "HEAD~1")
+    env.install({".a": "from this one\n" + LINES})
+    answers.update(yes_no=[True, True], choose=["apply"])
+    assert env.sync() == 0
+    merged = "from this one\n" + LINES + "from the other computer\n"
+    assert env.installed(".a") == merged
+    assert env.git("rev-parse", "origin/main") == env.git("rev-parse", "HEAD")
+
+
+def new_condition(env, command, key="backup_condition"):
+    """The repo gets a new condition for .a, and both sides change the file."""
+    files = {CONFIG: config_text([".a", ".b"]), ".a": "1\n", ".b": "1\n"}
+    env.commit(files)
+    env.install(files)
+    env.record()
+    env.commit(
+        {
+            CONFIG: config_text({".a": {key: command}, ".b": {}}),
+            ".a": "repo\n",
+            ".b": "2\n",
+        }
+    )
+    env.install({".a": "machine\n"})
+
+
+@pytest.mark.parametrize("key", ["backup_condition", "reinstall_condition"])
+def test_dry_run_does_not_run_new_conditions(env, answers, tmp_path, capsys, key):
+    new_condition(env, f"touch {tmp_path}/ran", key)
+    assert env.sync(dry_run=True) == 0
+    assert not (tmp_path / "ran").exists()
+    assert "Not checked, so left alone: .a" in capsys.readouterr().out
+
+
+def test_declined_condition_leaves_the_file_alone(env, answers, tmp_path):
+    new_condition(env, f"touch {tmp_path}/ran")
+    answers.update(yes_no=[False], choose=["apply"])
+    assert env.sync() == 0
+    assert not (tmp_path / "ran").exists()
+    assert env.installed(".a") == "machine\n"
+    assert env.committed(".a") == "repo\n"
+    assert env.installed(".b") == "2\n"
+    # The changes on this machine aren't merged yet, so they must not be lost next time.
+    assert env.kinds() == {".a": CONFLICT}
+
+
+def test_approved_condition_runs(env, answers, tmp_path):
+    new_condition(env, f"touch {tmp_path}/ran")
+    answers.update(yes_no=[True], choose=["machine", "apply"])
+    assert env.sync() == 0
+    assert (tmp_path / "ran").exists()
+    assert env.committed(".a") == "machine\n"
+
+
+def test_conditions_of_this_machine_run_without_asking(env, answers, tmp_path, capsys):
+    config = config_text({".a": {"backup_condition": f"touch {tmp_path}/ran"}})
+    files = {CONFIG: config, ".a": "1\n"}
+    env.commit(files)
+    env.install(files)
+    assert env.sync(dry_run=True) == 0
+    assert (tmp_path / "ran").exists()
+    assert "Not checked" not in capsys.readouterr().out
+
+
+def test_control_characters_cannot_hide_a_command():
+    assert sync.printable("evil\r\x1b[2Ktrue") == "evil\\r\\x1b[2Ktrue"

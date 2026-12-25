@@ -122,6 +122,12 @@ Options:
   --reinstall-dots             Reinstall dotfiles and dotfolders.
   --reinstall-fonts            Reinstall fonts.
   --reinstall-packages         Reinstall packages.
+  --sync-dots                  Merge this machine's dotfiles with the repo, then
+                               install the result.
+  --ai-tool [claude|codex|muse]
+                               AI tool to help with --sync-dots, instead of
+                               ai_tool in the config.
+  --no-ai                      Don't use AI for --sync-dots.
   --remote TEXT                Set remote URL for the git repo.
 
   --edit                       Open config file in $EDITOR.
@@ -139,7 +145,39 @@ Options:
 
 #### Synchronize dotfiles on multiple computers
 
-Run `shallow-backup --backup-dots` on the first computer. Make a commit and push to the remote. Then pull these changes down on the second computer. Run `shallow-backup --backup-dots` on the second computer, and resolve the merge conflicts. Once you have a final version you're happy with, make a commit, push it, and run `shallow-backup --reinstall-dots`. On the first computer, pull the changes and run `shallow-backup --reinstall-dots`. Your changes are now sync'd across both computers and the remote repository.
+Run `shallow-backup --sync-dots` on each computer. It:
+
+1. Pulls the latest changes from the remote.
+2. Merges the dotfiles on this computer with the ones in the repo. It remembers which version of each file it last synced, so it can tell a change you made here from a change that this computer never got.
+3. Shows you what will change, and asks about conflicts, new files and deletions. Nothing is changed until you choose to commit and install.
+4. Commits the result, installs it on this computer, and offers to push it.
+
+Add `--dry-run` to only see what would change.
+
+If the repo's config has a new [`backup_condition` or `reinstall_condition`](#conditional-backup-and-reinstallation), you're asked before that command runs. `--dry-run` never runs new ones.
+
+![Syncing dotfiles with help from Claude](img/sync-dots-demo.gif)
+
+> **Warning**
+> Don't use `--backup-dots` on a computer that is behind the repo. It copies this computer's files over the repo, which undoes every newer change without reporting a conflict.
+
+The first time you sync a computer, there is no record of the last sync, so `shallow-backup` guesses it from the repo's history. Check those changes carefully.
+
+The record is stored in the dotfiles repo as `refs/shallow-backup/synced`, and isn't pushed. The dotfiles from before the last sync are kept in `refs/shallow-backup/pre-sync`. To see an old version of a file, run `$ git show refs/shallow-backup/pre-sync:.config/zsh/.zshrc` in the dotfiles repo.
+
+##### AI help with merging
+
+`--sync-dots` can start Claude Code, Codex or Muse to resolve conflicts and check files that changed on both sides. It explains what it did and why before you approve anything. The first sync asks which tool you want, and saves your choice in the config for all of your machines:
+
+```json
+"ai_tool": "claude"
+```
+
+Use `"claude"`, `"codex"`, `"muse"`, or `false` to never use AI. `--ai-tool` and `--no-ai` override it for one sync.
+
+The tool runs in a temporary directory with copies of only the files that need a review. Those copies are sent to the tool's provider. Files that look private (like `.ssh`) or where `trufflehog` finds a possible secret are left out, but no scan finds everything, so check the list before you start the tool. It isn't used if only one side changed.
+
+If your dotfiles are in a separate repo, `--sync-dots` doesn't commit the updated submodule to the parent repo. The next backup will offer to do that.
 
 #### Reinstall dotfiles from a backup
 
