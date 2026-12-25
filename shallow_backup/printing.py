@@ -7,6 +7,7 @@ import inquirer
 from colorama import Fore, Style
 
 from .constants import ProjInfo
+from .messages import Messages
 
 
 def print_blue(text):
@@ -107,7 +108,11 @@ def print_version_info(cli=True):
     """
     Formats version differently for CLI and splash screen.
     """
-    version = f"v{ProjInfo.VERSION} by {ProjInfo.AUTHOR_FULL_NAME} (@{ProjInfo.AUTHOR_GITHUB})"
+    version = Messages.VERSION_INFO.format(
+        version=ProjInfo.VERSION,
+        author=ProjInfo.AUTHOR_FULL_NAME,
+        github=ProjInfo.AUTHOR_GITHUB,
+    )
     if not cli:
         print(Fore.RED + Style.BRIGHT + f"\t{version}\n" + Style.RESET_ALL)
     else:
@@ -129,15 +134,11 @@ def print_section_header(title, color):
 
 
 def print_pkg_mgr_backup(mgr):
-    print(
-        f"{Fore.BLUE}Backing up {Style.BRIGHT}{Fore.YELLOW}{mgr}{Fore.BLUE}{Style.NORMAL} packages list...{Style.RESET_ALL}"
-    )
+    print(Messages.BACKING_UP_PACKAGES.format(manager=mgr))
 
 
 def print_pkg_mgr_reinstall(mgr):
-    print(
-        f"{Fore.BLUE}Reinstalling {Style.BRIGHT}{Fore.YELLOW}{mgr}{Fore.BLUE}{Style.NORMAL}...{Style.RESET_ALL}"
-    )
+    print(Messages.REINSTALLING_PACKAGES.format(manager=mgr))
 
 
 # TODO: BUG: Why does moving this to prompts.py cause circular imports?
@@ -162,7 +163,5 @@ def prompt_yes_no(message, color, invert=False) -> bool:
 
 def print_error_report_github_issue_and_exit():
     """Prints a clickable link to file a new github issue and exits with error code 1."""
-    print_red_bold(
-        "Please open a new issue at https://github.com/alichtman/shallow-backup/issues/new"
-    )
+    print_red_bold(Messages.OPEN_AN_ISSUE)
     sys.exit(1)

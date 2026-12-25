@@ -1,0 +1,384 @@
+"""Text that is shown to the user. Text with {placeholders} is used with .format()."""
+
+from colorama import Fore, Style
+
+
+class Messages:
+    # Command line
+    UPDATING_BACKUP_PATH = "\nUpdating shallow-backup path to:"
+    CONFIRM_ERASE_BACKUP_DIR = "Erase backup directory: {path}?"
+    NOT_DELETING_BACKUP_DIR = (
+        "Exiting to prevent accidental deletion of backup directory."
+    )
+
+    # Files and conditions
+    COMMAND_FAILED = "An error occurred while running: $"
+    CONDITION_DETECTED = "\n{action} condition detected for {path}."
+    CONDITION_FALSE = "SKIPPING {action} b/c this is false: $ {condition}"
+    CONDITION_TRUE = "NOT skipping {action} b/c this is true: $ {condition}"
+    PATH_IS_A_FILE = "New path is a file:"
+    ENTER_A_DIRECTORY = "Please enter a directory.\n"
+    DIRECTORY_EXISTS = "Directory already exists:"
+    CONFIRM_ERASE_DIR = "Erase directory and make new back up?"
+    NOT_DELETING_DATA = "Exiting to prevent accidental deletion of data."
+    CREATED_DIRECTORY = "Created directory:"
+    NO_BACKUP_FOUND = "No {backup_type} backup found."
+    DELETING_BACKUP_DIR = "Deleting backup directory:"
+    DELETE_ERROR = "Error: {path} - {error}"
+    COPY_ERROR = "Error copying:"
+    COPY_ERROR_HINT = " -> This may mean you have an error in your config."
+
+    # Config
+    INVALID_CONFIG_SYNTAX = "ERROR: Invalid syntax in {path}"
+    CANNOT_ADD_CONFIG_KEY = "Couldn't add {key} to the config"
+    CREATING_CONFIG = "Creating config file at:"
+    INSECURE_CONFIG_PERMISSIONS = (
+        "WARNING: {path} is writable by group/others and vulnerable to attack. To "
+        "resolve, run: \n"
+        "\t$ chmod 644 {path}"
+    )
+    DELETING_CONFIG = "Deleting config file."
+    NO_CONFIG_FOUND = "ERROR: No config file found."
+    INVALID_FILE_PATH = "Invalid file path:"
+    ADDED_PATH = "Added:"
+
+    # Config upgrades
+    CONFIG_INCOMPATIBLE = (
+        "ERROR: Config version detected as incompatible with current "
+        "shallow-backup version ({version})."
+    )
+    CONFIG_FIXES = "There are two possible fixes."
+    CONFIG_FIX_RECREATE = (
+        "1. Backup your config file to another location and remove the original config."
+    )
+    CONFIG_FIX_RECREATE_NEXT_RUN = (
+        "\tshallow-backup will recreate a compatible config on the next run."
+    )
+    CONFIG_FIX_RECREATE_PATHS = (
+        "\tYou can then add in your custom backup paths manually."
+    )
+    CONFIG_FIX_UPGRADE = "2. Manually upgrade the config."
+    CONFIG_DOWNGRADE = (
+        "Please downgrade to a version of shallow-backup before v5.0.0a if you do "
+        "not want to upgrade your config."
+    )
+
+    # Prompts
+    CURRENT_BACKUP_PATH = "Current shallow-backup path:"
+    CONFIRM_MOVE_BACKUP = "Would you like to move this somewhere else?"
+    ENTER_BACKUP_PATH = "Enter relative or absolute path:"
+    PUBLIC_REMOTE_WARNING = (
+        "WARNING: If you back up to a public remote, make sure no sensitive files "
+        "are included by modifying the .gitignore."
+    )
+    CONFIRM_SET_REMOTE = "Would you like to set a remote URL for this git repo?"
+    ENTER_URL = "Enter URL:"
+    CHOOSE_SECTION_TO_ADD_TO = "Which section would you like to add this to?"
+    ENTER_PATH_TO_ADD = "Enter a path to add to {section}:"
+    PATH_DOES_NOT_EXIST = "ERR: {path} doesn't exist."
+    NOT_A_DOTFILE = "ERR: Not a dotfile."
+    ENTER_CONFIG_NAME = "Enter a name for this config:"
+    ADDING_CONFIG = "Adding {path} to config backup."
+    CHOOSE_SECTION_TO_REMOVE_FROM = (
+        "Which section would you like to remove a path from?"
+    )
+    CHOOSE_PATH_TO_REMOVE = "Select a path to remove."
+    REMOVING_PATH = "Removing {path} from backup..."
+    CHOOSE_ACTION = "What would you like to do?"
+    INVALID_CHOICE = "ERR: Invalid choice."
+
+    # Shared output
+    VERSION_INFO = "v{version} by {author} (@{github})"
+    BACKING_UP_PACKAGES = (
+        f"{Fore.BLUE}Backing up {Style.BRIGHT}{Fore.YELLOW}{{manager}}{Fore.BLUE}{Style.NORMAL}"
+        f" packages list...{Style.RESET_ALL}"
+    )
+    REINSTALLING_PACKAGES = (
+        f"{Fore.BLUE}Reinstalling {Style.BRIGHT}{Fore.YELLOW}{{manager}}{Fore.BLUE}{Style.NORMAL}"
+        f"...{Style.RESET_ALL}"
+    )
+    OPEN_AN_ISSUE = (
+        "Please open a new issue at "
+        "https://github.com/alichtman/shallow-backup/issues/new"
+    )
+
+    # Git
+    SETTING_REMOTE = "Setting remote URL to:"
+    UPDATING_REMOTE = "Updating existing remote URL..."
+    UPDATING_GITIGNORE = "Updating .gitignore file at {path} with config from {key}"
+    INITIALIZING_GIT_REPO = "Initializing new git repo..."
+    GIT_INIT_FAILED = (
+        "ERROR: We ran into some trouble creating the git repo. Double check that "
+        "you have write permissions."
+    )
+    DETECTED_GIT_REPO = "Detected git repo."
+    CHECKING_FOR_NESTED_REPO = "Checking for separate git repo in dotfiles directory..."
+    NESTED_REPO_DIRTY = "Detected a nested dotfiles repo that is dirty!!"
+    COMMIT_NESTED_REPO_FIRST = (
+        "Do you want to create and push a commit in this repo first, before "
+        "dealing with the parent?"
+    )
+    CONFIRM_COMMIT_NESTED_REPO = (
+        "If you do not, the parent repo will not be able to commit the dotfile "
+        "changes (due to a dirty submodule)"
+    )
+    ENTERING_NESTED_REPO = "Okay, switching into dotfiles subrepo..."
+    LEAVING_NESTED_REPO = "Switching back to parent shallow-backup repo..."
+    NESTED_REPO_CLEAN = "Detected a nested dotfiles repo that is clean."
+    NO_NESTED_REPO = "No nested dotfiles repo detected."
+    STAGING_FILES = "Staging all files for commit..."
+    GIT_STATUS = "Git status of {repo}"
+    TRUFFLEHOG_NOT_INSTALLED = (
+        "trufflehog (https://github.com/trufflesecurity/trufflehog) is not "
+        "installed. Please install it to continue."
+    )
+    PRE_COMMIT_NOT_INSTALLED = (
+        "pre-commit (https://pre-commit.com/) is not installed. Please install it "
+        "to continue."
+    )
+    ADDING_PRE_COMMIT_CONFIG = "Adding pre-commit config file..."
+    PRE_COMMIT_CONFIG_WHITESPACE_CHANGE = (
+        "Your pre-commit config file is not up to date, but the only difference is "
+        "whitespace. Updating automatically."
+    )
+    PRE_COMMIT_CONFIG_OUTDATED = (
+        "Your pre-commit config file is not up to date. Here is the diff:"
+    )
+    CONFIRM_PRE_COMMIT_UPDATE = "Apply update?"
+    UPDATING_PRE_COMMIT_CONFIG = "Updating pre-commit config file..."
+    CONFIRM_COMMIT = "Make a commit (with a trufflehog pre-commit hook)? Ctrl-C to exit"
+    DRY_RUN_COMMIT = "Dry run: Would have made a commit!"
+    COMMITTING = "Making new commit..."
+    COMMIT_FAILED = (
+        "Failed to make a commit. The two most likely reasons for this are:\n"
+        "\t1. No commit message was provided.\n"
+        "\t2. trufflehog detected secrets in the commit.\n"
+        "Please resolve ths issue and try again."
+    )
+    COMMIT_SUCCEEDED = "Successful commit."
+    CONFIRM_PUSH_BACKUP = (
+        "Push commit to remote? Did you check for secrets carefully? trufflehog is "
+        "not perfect..."
+    )
+    PUSHING = "Pushing to remote:"
+    PUSH_FAILED_REMOTE_AHEAD = (
+        "git push failed! The remote has commits that your local branch doesn't "
+        "have yet.\n"
+        "Run 'git pull' in your backup repo to integrate the remote changes, then "
+        "try again."
+    )
+    PUSH_FAILED = "git push failed!"
+    EXCEPTION = "Exception:\n"
+    NOTHING_TO_COMMIT = "No changes to commit..."
+    GIT_REPO_EVIDENCE = "Evidence of a git repo has been detected."
+    GIT_REPO_EXISTS = "A git repo already exists here:"
+    GITIGNORE_EXISTS = "A gitignore file already exists here:"
+    NOT_OVERWRITING_USER_DATA = "Exiting to prevent accidental deletion of user data."
+    MOVING_GIT_REPO = "Moving git repo to new location."
+
+    # Backup
+    DOTFILES_HEADER = "DOTFILES"
+    DOTFILES_LIST = "Dotfiles:"
+    DOTFOLDERS_LIST = "\nDotfolders:"
+    BACKING_UP_DOTFOLDERS = "Backing up dotfolders..."
+    BACKING_UP_DOTFILES = "Backing up dotfiles..."
+    CONFIGS_HEADER = "CONFIGS"
+    BACKING_UP_CONFIGS = "Backing up configs..."
+    PACKAGES_HEADER = "PACKAGES"
+    BREW_NOT_FOUND = "brew package manager not found."
+    FONTS_HEADER = "FONTS"
+    BACKING_UP_FONTS = "Copying '.otf' and '.ttf' fonts..."
+    NO_FONTS_DIR = "Skipping fonts backup. No fonts directory found."
+
+    # Reinstall
+    REINSTALLING_DOTFILES_HEADER = "REINSTALLING DOTFILES"
+    PARENT_IS_A_FILE = (
+        f"{Fore.RED}{Style.BRIGHT}ERROR: {Style.NORMAL}{{parent_dir}}{Style.BRIGHT} "
+        f"is a file, however, this reinstallation process attempts to create {Style.NORMAL}"
+        f"{{dest}}{Style.BRIGHT}, which would use that path as a directory. You "
+        f"will have to manually remediate this issue (likely by renaming or moving {Style.NORMAL}"
+        f"{{dest_parent}}{Style.BRIGHT}){Style.NORMAL}{Style.RESET_ALL}"
+    )
+    REINSTALL_ERROR = "ERROR: {error}"
+    MANUAL_RESOLUTION_NEEDED = "\nSome errors which require manual resolution detected."
+    PERMISSION_ERRORS = (
+        "\n{count} permission errors detected. Most of the time, this is not a "
+        "problem.\n"
+        "Git repos will have some read-only files, and will prevent you from "
+        "writing to them without using sudo.\n"
+        "Additionally, some package managers (like zcomet, etc) make their install "
+        "files read-only.\n"
+        "You should update these files using the respective tools that created "
+        "them.\n"
+        "The following paths were problematic:"
+    )
+    DOTFILES_REINSTALLED_HEADER = "DOTFILE REINSTALLATION COMPLETED"
+    REINSTALLING_FONTS_HEADER = "REINSTALLING FONTS"
+    FONTS_REINSTALLED_HEADER = "FONT REINSTALLATION COMPLETED"
+    REINSTALLING_CONFIGS_HEADER = "REINSTALLING CONFIG FILES"
+    CONFIGS_REINSTALLED_HEADER = "CONFIG REINSTALLATION COMPLETED"
+    PACKAGES_NOT_REINSTALLED = "\nSome packages may not have been reinstalled:"
+    EARLIER_LINES_HIDDEN = "    ... ({count} earlier lines hidden)"
+    REINSTALLING_PACKAGES_HEADER = "REINSTALLING PACKAGES"
+    PACKAGE_MANAGERS_FOUND = "Package Manager Backups Found:"
+    COMMAND_NOT_FOUND = "Command not found. Is it installed?"
+    MACPORTS_NOT_SUPPORTED = "WARNING: Macports reinstallation is not supported."
+    PACKAGES_REINSTALLED_HEADER = "PACKAGE REINSTALLATION COMPLETED"
+
+    # Sync
+    SYNC_NOT_A_GIT_REPO = "{path} isn't in a git repo. Run --backup-dots first."
+    SYNC_NO_COMMITS = "{repo} has no commits yet. Run --backup-dots first."
+    SYNC_GIT_FAILED = "git {command} failed: {error}"
+    SYNC_FILE_AND_DIRECTORY = (
+        "{path} is a file on one side and a directory on the other. Rename one of "
+        "them, then sync again."
+    )
+    SYNC_SKIPPED_NEWLINE = "newline in the file name"
+    SYNC_SKIPPED_NO_PERMISSION = "no permission to read it"
+    SYNC_SKIPPED_GIT_REPO = "it's a separate git repo"
+    SYNC_SKIPPED_BROKEN_SYMLINK = "broken symlink"
+    SYNC_SKIPPED = "Skipped {path}: {reason}"
+    SYNC_NOT_CHECKED = (
+        "Not checked, so left alone: {path}. The repo's config has a new command "
+        "for it: {command}"
+    )
+    SYNC_GITIGNORE_RULES_LOST = (
+        "These .gitignore rules aren't in dotfiles-gitignore in your "
+        "shallow-backup config, so other commands will remove them: "
+    )
+    SYNC_NOT_RECORDED = "Couldn't record the synced dotfiles: {error}"
+    SYNC_FROM_REPO = "From the repo (will change on this machine):"
+    SYNC_FROM_MACHINE = "From this machine (will change in the repo):"
+    SYNC_MERGED = "Changed on both sides, merged cleanly:"
+    SYNC_NEW = "New on this machine (you'll be asked which to add):"
+    SYNC_CONFLICTS = "Conflicts:"
+    SYNC_WARNINGS = "Warnings:"
+    SYNC_GUESSED_LAST_SYNC = (
+        "\nThere's no record of the last sync for {count} files, so I guessed it "
+        "from\n"
+        "the repo's history. Check the changes carefully."
+    )
+    SYNC_NEW_COMMAND = (
+        "\nThe repo's config has a new command that decides whether to sync {entry}:"
+    )
+    SYNC_NEW_COMMAND_DETAILS = (
+        "If you don't run it, this sync leaves the file alone. After you install "
+        "the new\n"
+        "config, shallow-backup runs it without asking."
+    )
+    SYNC_CONFIRM_RUN_COMMAND = "Run it?"
+    SYNC_CANCELLED = "Cancelled. Nothing was changed."
+    SYNC_CHOOSE_NEW_FILES = (
+        "Which new files should be added to the repo? (space to select)"
+    )
+    SYNC_USE_REPO_VERSION = "Use the repo's version{note}"
+    SYNC_USE_MACHINE_VERSION = "Use this machine's version{note}"
+    SYNC_EDIT_CONFLICTS = "Edit the conflicts in $EDITOR"
+    SYNC_CONFLICT_IN = "Conflict in {path}"
+    SYNC_STILL_HAS_CONFLICTS = "{path} still has conflicts."
+    AI_INTRODUCTION = (
+        f"\n{Fore.BLUE}{Style.BRIGHT}AI can help with syncing{Style.RESET_ALL}\n  "
+        "It resolves conflicts, checks files that changed on both sides, and "
+        "explains what it\n"
+        "  did and why. It gets copies of those files, which are sent to the "
+        "tool's provider.\n"
+        "  Files that may contain secrets are left out.\n"
+        "  You approve everything before it's committed or installed.\n"
+        f'\n  Your choice is saved as "{{config_key}}" in the shallow-backup '
+        "config, for all of your\n"
+        "  machines.\n"
+    )
+    AI_TOOL_NOT_INSTALLED = "{tool} (not installed)"
+    AI_NO_TOOL = "None, don't use AI"
+    AI_CHOOSE_TOOL = "Which tool do you want to use?"
+    AI_WHY_CONFLICT = "conflict: both sides changed the same lines"
+    AI_WHY_MERGED = "changed on both sides, merged cleanly"
+    AI_WHY_GUESSED = (
+        "would replace the repo's version, based on a guess of the last sync"
+    )
+    AI_LEFT_OUT_PRIVATE = "may be private"
+    AI_LEFT_OUT_DELETED = "one side deleted it"
+    AI_LEFT_OUT_BINARY = "binary file"
+    AI_CONTINUING_NOT_INSTALLED = (
+        "\n{tool} isn't installed here. Continuing without AI."
+    )
+    AI_SCAN_FAILED = (
+        "\nCouldn't check the files for secrets with trufflehog. Continuing without AI."
+    )
+    AI_COMMIT_MESSAGES_NOT_SENT = (
+        "\nThe commit messages may contain a secret, so they're not sent to {tool}."
+    )
+    AI_LEFT_OUT_BY_SCAN = "may contain a secret"
+    AI_CAN_REVIEW = "\n{tool} can review {count} of {total} changes:"
+    AI_NOT_SENT = "\nNot sent to it, so check these yourself:"
+    AI_CONFIRM_START = "Start {tool}?"
+    AI_REVIEW_HEADER = "{tool}'S REVIEW"
+    AI_REVIEW_FAILED = "\nThe AI review failed: {error}. Continuing without AI."
+    AI_MADE_NO_CHANGES = "made no changes"
+    AI_DID_NOT_WORK = "didn't work"
+    AI_CONTINUING_WITHOUT = "\n{tool} {problem}. Continuing without it."
+    AI_STEP_RESOLVE = "Resolve the conflicts in {files}"
+    AI_MERGED_FILES = "merged files"
+    AI_STEP_CHECK = "Check that nothing was lost or contradicts itself in {files}"
+    AI_STEP_EXPLAIN = "Explain what it kept from each side, and why"
+    AI_STEPS = "\n{tool} will be asked to:"
+    AI_WORKS_ON_COPIES = (
+        "\nIt works on copies, so nothing changes until you approve it. {tool} "
+        "opens\n"
+        "here, and you can talk to it. Exit it to continue the sync."
+    )
+    AI_UNREVIEWED_FROM_REPO = (
+        "only changed in the repo: this machine gets the repo's version"
+    )
+    AI_UNREVIEWED_FROM_MACHINE = (
+        "only changed on this machine: the repo gets this version"
+    )
+    AI_UNREVIEWED_NEW = (
+        "new on this machine: you'll choose whether to add it to the repo"
+    )
+    AI_NO_REVIEW_NEEDED = "\nNo review needed for the other {count}:"
+    AI_DECISIONS = "\nWhat {tool} did, and why:"
+    AI_RESOLVED_CONFLICT = "resolved the conflict"
+    AI_STILL_HAS_CONFLICTS = "still has conflicts"
+    AI_NO_CHANGES = "no changes"
+    AI_NO_EXPLANATION = "No explanation given. Check the diff."
+    SYNC_FETCHING = "Fetching the latest changes..."
+    SYNC_FETCH_FAILED = "Couldn't fetch. Syncing with the local copy of the repo."
+    SYNC_REMOTE_DIVERGED = (
+        "{repo} and its remote have both changed. Pull and resolve that first."
+    )
+    SYNC_CONFIRM_PULL = "The remote has {count} new commits. Pull them first?"
+    SYNC_PULL_FIRST = "Pull the new commits before syncing."
+    SYNC_CHANGED_DURING_SYNC = "{path}: changed during the sync, or not readable"
+    SYNC_NO_PERMISSION = "{path}: no permission. Run: {command}"
+    SYNC_DELETED_IN_REPO = (
+        "\nThe repo deleted these files, but they're on this machine:"
+    )
+    SYNC_CONFIRM_DELETE = "Delete them from this machine too?"
+    SYNC_SHOW_REPO_CHANGES = "Show the changes to the repo"
+    SYNC_SHOW_MACHINE_CHANGES = "Show the changes to this machine"
+    SYNC_APPLY = "Commit and install"
+    SYNC_QUIT = "Quit without changing anything"
+    AI_DISCARD_CHANGES = "Discard the AI's changes"
+    SYNC_CHOOSE_ACTION = "What do you want to do?"
+    SYNC_HEADER = "SYNCING DOTFILES"
+    SYNC_NEEDS_TERMINAL = "--sync-dots asks questions, so it needs a terminal."
+    SYNC_UNCOMMITTED_CHANGES = "{repo} has uncommitted changes. Commit or stash them."
+    SYNC_DRY_RUN = "Dry run: not checking the remote for new commits."
+    AI_UNKNOWN_TOOL = (
+        "\nUnknown {config_key} in the config: {ai_tool!r}. Use {tools} or false. "
+        "Continuing without AI."
+    )
+    SYNC_NOTHING_CHANGED = "Nothing was changed."
+    SYNC_COMMIT_FAILED = (
+        "The commit failed, so nothing was changed. Your merged files are saved: "
+        "git -C {repo} show {ref}"
+    )
+    SYNC_ALREADY_IN_SYNC = "\nThis machine and the repo are already in sync."
+    SYNC_FILES_NOT_UPDATED = "\nThese files weren't updated:"
+    SYNC_CONFIRM_PUSH = "Push commit to remote?"
+    SYNC_PUSHED = "Pushed."
+    SYNC_HOW_TO_UNDO = (
+        "\nTo see a file as it was on this machine before this sync:\n"
+        "  git -C {repo} show {ref}:<file>"
+    )

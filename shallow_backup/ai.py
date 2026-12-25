@@ -17,7 +17,6 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
 
-CONFIG_KEY = "ai_tool"
 # Name of the file that the tool edits.
 MERGED = "merged"
 

@@ -6,10 +6,32 @@ import sys
 from functools import lru_cache
 from os import chmod, environ, path
 
-from .compatibility import *
+from .compatibility import get_config_paths
 from .constants import ProjInfo
-from .printing import *
+from .messages import Messages
+from .printing import (
+    print_path_blue,
+    print_path_red,
+    print_red_bold,
+)
 from .utils import safe_mkdir, strip_home
+
+
+class ConfigKeys:
+    """Names of the keys in the config file."""
+
+    BACKUP_PATH = "backup_path"
+    DOTFILES = "dotfiles"
+    # Options of each path in DOTFILES
+    BACKUP_CONDITION = "backup_condition"
+    REINSTALL_CONDITION = "reinstall_condition"
+    CONFIG_MAPPING = "config_mapping"
+    ROOT_GITIGNORE = "root-gitignore"
+    DOTFILES_GITIGNORE = "dotfiles-gitignore"
+    # Replaced by ROOT_GITIGNORE in v4.0
+    DEFAULT_GITIGNORE = "default-gitignore"
+    AI_TOOL = "ai_tool"
+    LOWEST_SUPPORTED_VERSION = "lowest_supported_version"
 
 
 def get_xdg_config_path() -> str:
@@ -47,7 +69,7 @@ def get_config() -> dict:
         try:
             config = json.load(file)
         except json.decoder.JSONDecodeError:
-            print_red_bold(f"ERROR: Invalid syntax in {config_path}")
+            print_red_bold(Messages.INVALID_CONFIG_SYNTAX.format(path=config_path))
             sys.exit(1)
     return config
 
@@ -91,18 +113,18 @@ def add_config_value(text: str, key: str, value) -> str:
         end = before[len(body) :]
         result = f"{body}{comma}{separator}{name}: {new_value}{end}}}{after}"
     if json.loads(result) != expected:
-        raise ValueError(f"Couldn't add {key} to the config")
+        raise ValueError(Messages.CANNOT_ADD_CONFIG_KEY.format(key=key))
     return result
 
 
 def get_default_config() -> dict:
     """Returns a default, platform specific config."""
     return {
-        "backup_path": "~/shallow-backup",
-        "dotfiles": {
+        ConfigKeys.BACKUP_PATH: "~/shallow-backup",
+        ConfigKeys.DOTFILES: {
             ".bash_profile": {
-                "backup_condition": "",
-                "reinstall_condition": "",
+                ConfigKeys.BACKUP_CONDITION: "",
+                ConfigKeys.REINSTALL_CONDITION: "",
             },
             ".bashrc": {},
             ".config/git": {},
@@ -115,14 +137,14 @@ def get_default_config() -> dict:
             ".zshenv": {},
             f"{strip_home(get_config_path())}": {},
         },
-        "root-gitignore": ["dotfiles/.ssh", "dotfiles/.pypirc", ".DS_Store"],
-        "dotfiles-gitignore": [
+        ConfigKeys.ROOT_GITIGNORE: ["dotfiles/.ssh", "dotfiles/.pypirc", ".DS_Store"],
+        ConfigKeys.DOTFILES_GITIGNORE: [
             ".ssh",
             ".pypirc",
             ".DS_Store",
         ],
-        "config_mapping": get_config_paths(),
-        "lowest_supported_version": ProjInfo.VERSION,
+        ConfigKeys.CONFIG_MAPPING: get_config_paths(),
+        ConfigKeys.LOWEST_SUPPORTED_VERSION: ProjInfo.VERSION,
     }
 
 
@@ -134,7 +156,7 @@ def safe_create_config() -> None:
     backup_config_path = get_config_path()
     # If it doesn't exist, create it.
     if not os.path.exists(backup_config_path):
-        print_path_blue("Creating config file at:", backup_config_path)
+        print_path_blue(Messages.CREATING_CONFIG, backup_config_path)
         backup_config = get_default_config()
         safe_mkdir(os.path.split(backup_config_path)[0])
         write_config(backup_config)
@@ -150,9 +172,7 @@ def check_insecure_config_permissions() -> bool:
     config_path = get_config_path()
     mode = os.stat(config_path).st_mode
     if mode & stat.S_IWOTH or mode & stat.S_IWGRP:
-        print_red_bold(
-            f"WARNING: {config_path} is writable by group/others and vulnerable to attack. To resolve, run: \n\t$ chmod 644 {config_path}"
-        )
+        print_red_bold(Messages.INSECURE_CONFIG_PERMISSIONS.format(path=config_path))
         return True
     else:
         return False
@@ -162,10 +182,10 @@ def delete_config_file() -> None:
     """Delete config file."""
     config_path = get_config_path()
     if os.path.isfile(config_path):
-        print_red_bold("Deleting config file.")
+        print_red_bold(Messages.DELETING_CONFIG)
         os.remove(config_path)
     else:
-        print_red_bold("ERROR: No config file found.")
+        print_red_bold(Messages.NO_CONFIG_FOUND)
 
 
 def add_dot_path_to_config(backup_config: dict, file_path: str) -> dict:
@@ -178,12 +198,12 @@ def add_dot_path_to_config(backup_config: dict, file_path: str) -> dict:
     """
     abs_path = path.abspath(file_path)
     if not path.exists(abs_path):
-        print_path_red("Invalid file path:", abs_path)
+        print_path_red(Messages.INVALID_FILE_PATH, abs_path)
         return backup_config
     else:
         stripped_home_path = strip_home(abs_path)
-        print_path_blue("Added:", stripped_home_path)
-        backup_config["dotfiles"].setdefault(stripped_home_path, {})
+        print_path_blue(Messages.ADDED_PATH, stripped_home_path)
+        backup_config[ConfigKeys.DOTFILES].setdefault(stripped_home_path, {})
     return backup_config
 
 

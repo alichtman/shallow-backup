@@ -3,7 +3,7 @@ import shutil
 import pytest
 
 from shallow_backup.backup import backup_configs, backup_fonts
-from shallow_backup.reinstall import reinstall_configs_sb, reinstall_fonts_sb
+from shallow_backup.reinstall import reinstall_configs, reinstall_fonts
 
 
 @pytest.fixture
@@ -53,20 +53,20 @@ def test_reinstall_configs(configs, saved_configs):
     (configs / "folder" / "snippet").unlink()
     (configs / "folder").rmdir()
 
-    reinstall_configs_sb(str(saved_configs))
+    reinstall_configs(str(saved_configs))
 
     assert (configs / "settings.json").read_text() == "saved settings"
     assert (configs / "folder/snippet").read_text() == "saved snippet"
 
 
 def test_reinstall_configs_dry_run(configs, saved_configs):
-    reinstall_configs_sb(str(saved_configs), dry_run=True, verbose=True)
+    reinstall_configs(str(saved_configs), dry_run=True, verbose=True)
     assert (configs / "settings.json").read_text() == "settings"
 
 
 def test_reinstall_configs_merges_into_existing_folder(configs, saved_configs):
     (configs / "folder/local-only").write_text("keep me")
-    reinstall_configs_sb(str(saved_configs))
+    reinstall_configs(str(saved_configs))
     assert (configs / "folder/local-only").read_text() == "keep me"
     assert (configs / "folder/snippet").read_text() == "saved snippet"
 
@@ -79,13 +79,13 @@ def test_reinstall_configs_to_path_with_spaces(sandbox):
     saved.mkdir()
     (saved / "settings").write_text("saved")
 
-    reinstall_configs_sb(str(saved))
+    reinstall_configs(str(saved))
     assert (support / "settings.json").read_text() == "saved"
 
 
 def test_reinstall_config_creates_missing_parent_folder(configs, saved_configs):
     shutil.rmtree(configs)
-    reinstall_configs_sb(str(saved_configs))
+    reinstall_configs(str(saved_configs))
     assert (configs / "settings.json").read_text() == "saved settings"
 
 
@@ -136,10 +136,10 @@ def test_reinstall_fonts(sandbox, fonts_dir):
     saved.mkdir()
     (saved / "a.ttf").write_text("font")
 
-    reinstall_fonts_sb(str(saved), dry_run=True, verbose=True)
+    reinstall_fonts(str(saved), dry_run=True, verbose=True)
     assert list(fonts_dir.iterdir()) == []
 
-    reinstall_fonts_sb(str(saved))
+    reinstall_fonts(str(saved))
     assert (fonts_dir / "a.ttf").read_text() == "font"
 
 
@@ -147,5 +147,5 @@ def test_reinstall_fonts_with_spaces(sandbox, fonts_dir):
     saved = sandbox.backup / "fonts"
     saved.mkdir()
     (saved / "Fira Code.ttf").write_text("font")
-    reinstall_fonts_sb(str(saved))
+    reinstall_fonts(str(saved))
     assert (fonts_dir / "Fira Code.ttf").exists()

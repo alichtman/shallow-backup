@@ -4,7 +4,7 @@ import pytest
 
 from shallow_backup import backup, reinstall
 from shallow_backup.backup import backup_all, backup_dotfiles
-from shallow_backup.reinstall import reinstall_all_sb, reinstall_dots_sb
+from shallow_backup.reinstall import reinstall_all, reinstall_dotfiles
 
 
 @pytest.fixture
@@ -16,7 +16,7 @@ def dots(sandbox):
 
 def reinstall_dots(sandbox, dots, **kwargs):
     # home_path defaults to the real home directory, so it must always be passed.
-    reinstall_dots_sb(str(dots) + "/", home_path=str(sandbox.home), **kwargs)
+    reinstall_dotfiles(str(dots) + "/", home_path=str(sandbox.home), **kwargs)
 
 
 def test_absolute_path_round_trip(sandbox, dots):
@@ -210,19 +210,19 @@ def test_all_functions_call_every_section(monkeypatch):
 
     for name in ("dotfiles", "packages", "fonts", "configs"):
         record("backup", f"backup_{name}")
-    for name in ("dots", "packages", "fonts", "configs"):
-        record("reinstall", f"reinstall_{name}_sb")
+    for name in ("dotfiles", "packages", "fonts", "configs"):
+        record("reinstall", f"reinstall_{name}")
 
     backup_all("d", "p", "f", "c", dry_run=True)
-    reinstall_all_sb("d", "p", "f", "c", dry_run=True)
+    reinstall_all("d", "p", "f", "c", dry_run=True)
 
     assert calls == [
         ("backup_dotfiles", "d", True),
         ("backup_packages", "p", True),
         ("backup_fonts", "f", True),
         ("backup_configs", "c", True),
-        ("reinstall_dots_sb", "d", True),
-        ("reinstall_packages_sb", "p", True),
-        ("reinstall_fonts_sb", "f", True),
-        ("reinstall_configs_sb", "c", True),
+        ("reinstall_dotfiles", "d", True),
+        ("reinstall_packages", "p", True),
+        ("reinstall_fonts", "f", True),
+        ("reinstall_configs", "c", True),
     ]

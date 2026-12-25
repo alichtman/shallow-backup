@@ -3,14 +3,78 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shlex import quote
-from shutil import copyfile
+from shutil import copyfile, copytree
 
 from colorama import Fore
 
-from .compatibility import *
-from .config import get_config
-from .printing import *
-from .utils import *
+from .compatibility import (
+    get_applications_dir,
+    get_fonts_dir,
+)
+from .config import ConfigKeys, get_config
+from .messages import Messages
+from .printing import (
+    print_blue,
+    print_blue_bold,
+    print_dry_run_copy_info,
+    print_pkg_mgr_backup,
+    print_red,
+    print_section_header,
+    print_yellow,
+    print_yellow_bold,
+)
+from .utils import (
+    copy_dir_if_valid,
+    copyfile_with_exception_handler,
+    evaluate_condition,
+    is_excluded_dir,
+    overwrite_dir_prompt_if_needed,
+    run_cmd,
+    safe_mkdir,
+    write_cmd_stdout,
+)
+
+
+def get_dotfile_path_pairs(
+    backup_dest_path: str, home_path: str
+) -> list[tuple[str, str]]:
+    """Get [(installed dotfile path, backup dest path), ...] for everything to back up."""
+    dot_path_pairs = []
+    for dotfile_path_from_config, options in get_config()[ConfigKeys.DOTFILES].items():
+        # Evaluate condition, if specified. Skip if the command doesn't return true.
+        condition_success = evaluate_condition(
+            condition=options.get(ConfigKeys.BACKUP_CONDITION, ""),
+            backup_or_reinstall="backup",
+            dotfile_path=dotfile_path_from_config,
+        )
+        if not condition_success:
+            continue
+
+        # Drop trailing slashes, which would make the parent of the destination the
+        # destination itself.
+        dotfile_path = os.path.normpath(dotfile_path_from_config)
+
+        # If a file path in the config starts with /, it's a full path like /etc/ssh/
+        if dotfile_path.startswith("/"):
+            installed_path, backup_name = dotfile_path, ":" + dotfile_path[1:]
+        else:  # Dotfile living in $HOME
+            installed_path = os.path.join(home_path, dotfile_path)
+            backup_name = dotfile_path
+        dot_path_pairs.append(
+            (installed_path, os.path.join(backup_dest_path, backup_name))
+        )
+
+    # Copying a folder also copies everything in it, so skip paths inside other folders
+    copied_folders = {
+        Path(dest)
+        for source, dest in dot_path_pairs
+        if os.path.isdir(source) and not is_excluded_dir(source)
+    }
+    return [
+        (source, dest)
+        for source, dest in dot_path_pairs
+        if copied_folders.isdisjoint(Path(dest).parents)
+    ]
 
 
 def backup_dotfiles(
@@ -31,55 +95,11 @@ def backup_dotfiles(
     if home_path is None:
         home_path = os.path.expanduser("~")
 
-    print_section_header("DOTFILES", Fore.BLUE)
+    print_section_header(Messages.DOTFILES_HEADER, Fore.BLUE)
     if not dry_run:
         overwrite_dir_prompt_if_needed(backup_dest_path, skip)
 
-    # get dotfolders and dotfiles
-    config = get_config()["dotfiles"]
-
-    # Aggregate pairs of [(Installed dotfile path, backup dest path)] in a list to be sorted into
-    # dotfiles and dotfolders later
-    dot_path_pairs = []
-    for dotfile_path_from_config, options in config.items():
-        # Evaluate condition, if specified. Skip if the command doesn't return true.
-        condition_success = evaluate_condition(
-            condition=options.get("backup_condition", ""),
-            backup_or_reinstall="backup",
-            dotfile_path=dotfile_path_from_config,
-        )
-        if not condition_success:
-            continue
-
-        # Drop trailing slashes, which would make the parent of the destination the
-        # destination itself.
-        dotfile_path_from_config = os.path.normpath(dotfile_path_from_config)
-
-        # If a file path in the config starts with /, it's a full path like /etc/ssh/
-        if dotfile_path_from_config.startswith("/"):
-            installed_dotfile_path = dotfile_path_from_config
-            installed_dotfile_path = ":" + installed_dotfile_path[1:]
-            backup_dotfile_path = os.path.join(backup_dest_path, installed_dotfile_path)
-            dot_path_pairs.append((dotfile_path_from_config, backup_dotfile_path))
-
-        else:  # Dotfile living in $HOME
-            installed_dotfile_path = os.path.join(home_path, dotfile_path_from_config)
-            backup_dotfile_path = os.path.join(
-                backup_dest_path, dotfile_path_from_config
-            )
-            dot_path_pairs.append((installed_dotfile_path, backup_dotfile_path))
-
-    # Copying a folder also copies everything in it, so skip paths inside other folders
-    copied_folders = {
-        Path(dest)
-        for source, dest in dot_path_pairs
-        if os.path.isdir(source) and not is_excluded_dir(source)
-    }
-    dot_path_pairs = [
-        (source, dest)
-        for source, dest in dot_path_pairs
-        if copied_folders.isdisjoint(Path(dest).parents)
-    ]
+    dot_path_pairs = get_dotfile_path_pairs(backup_dest_path, home_path)
 
     # Separate dotfiles and dotfolders
     dotfolder_pairs = []
@@ -93,11 +113,11 @@ def backup_dotfiles(
 
     # Print source -> dest info
     if verbose:
-        print_yellow_bold("Dotfiles:")
+        print_yellow_bold(Messages.DOTFILES_LIST)
         for source, dest in dotfile_pairs:
             print_dry_run_copy_info(source, dest)
 
-        print_yellow_bold("\nDotfolders:")
+        print_yellow_bold(Messages.DOTFOLDERS_LIST)
         for source, dest in dotfolder_pairs:
             print_dry_run_copy_info(source, dest)
 
@@ -112,10 +132,10 @@ def backup_dotfiles(
     # Copying is I/O bound, so threads are enough. list() waits for each batch to
     # finish, and re-raises any unexpected exception from a worker.
     with ThreadPoolExecutor() as executor:
-        print_blue_bold("Backing up dotfolders...")
+        print_blue_bold(Messages.BACKING_UP_DOTFOLDERS)
         list(executor.map(lambda pair: copy_dir_if_valid(*pair), dotfolder_pairs))
 
-        print_blue_bold("Backing up dotfiles...")
+        print_blue_bold(Messages.BACKING_UP_DOTFILES)
         list(
             executor.map(
                 lambda pair: copyfile_with_exception_handler(*pair), dotfile_pairs
@@ -132,16 +152,16 @@ def backup_configs(
     In the config file, the value of the configs dictionary is the dest
     path relative to the configs/ directory.
     """
-    print_section_header("CONFIGS", Fore.BLUE)
+    print_section_header(Messages.CONFIGS_HEADER, Fore.BLUE)
     # Don't clear any directories if this is a dry run
     if not dry_run:
         overwrite_dir_prompt_if_needed(backup_path, skip)
     config = get_config()
 
-    print_blue_bold("Backing up configs...")
+    print_blue_bold(Messages.BACKING_UP_CONFIGS)
 
     # backup config files + dirs in backup_path/<target>/
-    for config_path, target in config["config_mapping"].items():
+    for config_path, target in config[ConfigKeys.CONFIG_MAPPING].items():
         dest = os.path.join(backup_path, target)
 
         if verbose:
@@ -157,6 +177,18 @@ def backup_configs(
             copyfile(config_path, dest)
 
 
+def save_npm_list(npm_json_path: str, dest: str):
+    """Convert npm's JSON to a list of package names, and delete the JSON."""
+    if not os.path.exists(npm_json_path):
+        return
+    with open(npm_json_path, "r") as temp_file:
+        npm_packages = json.load(temp_file).get("dependencies", {}).keys()
+    if npm_packages:
+        with open(dest, "w") as npm_file:
+            npm_file.writelines(f"{package}\n" for package in npm_packages)
+    os.remove(npm_json_path)
+
+
 def backup_packages(
     backup_path, dry_run: bool = False, verbose: bool = False, skip=False
 ):
@@ -164,7 +196,7 @@ def backup_packages(
     Creates `packages` directory and places install list text files there.
     """
 
-    print_section_header("PACKAGES", Fore.BLUE)
+    print_section_header(Messages.PACKAGES_HEADER, Fore.BLUE)
     if not dry_run:
         overwrite_dir_prompt_if_needed(backup_path, skip)
 
@@ -219,26 +251,19 @@ def backup_packages(
             if dest:
                 write_cmd_stdout(process, command, dest)
             elif not process:
-                print_yellow("brew package manager not found.")
+                print_yellow(Messages.BREW_NOT_FOUND)
 
-    # Convert npm's JSON to a list of package names
-    if os.path.exists(npm_temp_dest):
-        with open(npm_temp_dest, "r") as temp_file:
-            npm_packages = json.load(temp_file).get("dependencies", {}).keys()
-        if npm_packages:
-            with open(f"{backup_path}/npm_list.txt", "w") as npm_file:
-                npm_file.writelines(f"{package}\n" for package in npm_packages)
-        os.remove(npm_temp_dest)
+    save_npm_list(npm_temp_dest, f"{backup_path}/npm_list.txt")
 
 
 def backup_fonts(
     backup_path: str, dry_run: bool = False, verbose: bool = False, skip: bool = False
 ):
     """Copies all .ttf and .otf files in the  to backup/fonts/"""
-    print_section_header("FONTS", Fore.BLUE)
+    print_section_header(Messages.FONTS_HEADER, Fore.BLUE)
     if not dry_run:
         overwrite_dir_prompt_if_needed(backup_path, skip)
-    print_blue("Copying '.otf' and '.ttf' fonts...")
+    print_blue(Messages.BACKING_UP_FONTS)
     fonts_path = get_fonts_dir()
     if os.path.isdir(fonts_path):
         fonts = [
@@ -255,7 +280,7 @@ def backup_fonts(
                 if not dry_run:
                     copyfile(font, dest)
     else:
-        print_red("Skipping fonts backup. No fonts directory found.")
+        print_red(Messages.NO_FONTS_DIR)
 
 
 def backup_all(

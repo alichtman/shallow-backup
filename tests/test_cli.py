@@ -13,11 +13,11 @@ SIDE_EFFECTS = [
     "backup_dotfiles",
     "backup_fonts",
     "backup_packages",
-    "reinstall_all_sb",
-    "reinstall_configs_sb",
-    "reinstall_dots_sb",
-    "reinstall_fonts_sb",
-    "reinstall_packages_sb",
+    "reinstall_all",
+    "reinstall_configs",
+    "reinstall_dotfiles",
+    "reinstall_fonts",
+    "reinstall_packages",
     "git_add_all_commit_push",
     "git_set_remote",
     "git_url_prompt",
@@ -100,10 +100,10 @@ def test_backup_flags(sandbox, mocks, flag, function, folders):
 @pytest.mark.parametrize(
     ("flag", "function", "folder"),
     [
-        ("--reinstall-dots", "reinstall_dots_sb", "dotfiles"),
-        ("--reinstall-configs", "reinstall_configs_sb", "configs"),
-        ("--reinstall-packages", "reinstall_packages_sb", "packages"),
-        ("--reinstall-fonts", "reinstall_fonts_sb", "fonts"),
+        ("--reinstall-dots", "reinstall_dotfiles", "dotfiles"),
+        ("--reinstall-configs", "reinstall_configs", "configs"),
+        ("--reinstall-packages", "reinstall_packages", "packages"),
+        ("--reinstall-fonts", "reinstall_fonts", "fonts"),
     ],
 )
 def test_reinstall_flags(sandbox, mocks, flag, function, folder):
@@ -118,7 +118,7 @@ def test_reinstall_flags(sandbox, mocks, flag, function, folder):
 def test_reinstall_all_flag(mocks, answer):
     answer()
     run("--reinstall-all")
-    assert called(mocks) == ["reinstall_all_sb"]
+    assert called(mocks) == ["reinstall_all"]
 
 
 @pytest.mark.parametrize(
@@ -129,11 +129,11 @@ def test_reinstall_all_flag(mocks, answer):
         (" Back up configs", "backup_configs"),
         (" Back up packages", "backup_packages"),
         (" Back up fonts", "backup_fonts"),
-        (" Reinstall all", "reinstall_all_sb"),
-        (" Reinstall dotfiles", "reinstall_dots_sb"),
-        (" Reinstall configs", "reinstall_configs_sb"),
-        (" Reinstall packages", "reinstall_packages_sb"),
-        (" Reinstall fonts", "reinstall_fonts_sb"),
+        (" Reinstall all", "reinstall_all"),
+        (" Reinstall dotfiles", "reinstall_dotfiles"),
+        (" Reinstall configs", "reinstall_configs"),
+        (" Reinstall packages", "reinstall_packages"),
+        (" Reinstall fonts", "reinstall_fonts"),
         (" Add path to config", "add_to_config_prompt"),
         (" Remove path from config", "remove_from_config_prompt"),
         (" Edit config", "edit_config"),
