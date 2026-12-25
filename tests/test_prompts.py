@@ -83,9 +83,6 @@ def test_add_dot_retries_on_bad_paths(sandbox, answer, capsys):
     assert "Not a dotfile" in output
 
 
-@pytest.mark.xfail(
-    strict=True, reason="BUG: adding a dotfile or dotfolder from the menu crashes"
-)
 @pytest.mark.parametrize("is_folder", [False, True])
 def test_add_dot(sandbox, answer, is_folder):
     dot = sandbox.home / ".mydot"
@@ -96,6 +93,15 @@ def test_add_dot(sandbox, answer, is_folder):
     answer(" Dots", inputs=[str(dot)])
     add_to_config_prompt()
     assert sandbox.read_config()["dotfiles"] == {".mydot": {}}
+
+
+def test_adding_a_dot_twice_keeps_its_conditions(sandbox, answer):
+    (sandbox.home / ".mydot").write_text("")
+    dotfiles = {".mydot": {"backup_condition": "true"}}
+    sandbox.write_config(dotfiles=dotfiles)
+    answer(" Dots", inputs=["~/.mydot"])
+    add_to_config_prompt()
+    assert sandbox.read_config()["dotfiles"] == dotfiles
 
 
 @pytest.mark.xfail(

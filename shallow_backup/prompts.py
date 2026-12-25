@@ -83,24 +83,13 @@ def add_to_config_prompt():
             print_red_bold("ERR: {} doesn't exist.".format(expanded_path))
             continue
 
-        config_key = None
         if section == "dots":
             # Make sure it's actually a dotfile
             if split_path[-1][0] != ".":
                 print_red_bold("ERR: Not a dotfile.")
                 continue
 
-            # Determine if adding to dotfiles or dotfolders
-            if not os.path.isdir(expanded_path):
-                config_key = "dotfiles"
-                print_blue_bold("Adding {} to dotfile backup.".format(expanded_path))
-            else:
-                config_key = "dotfolders"
-                print_blue_bold("Adding {} to dotfolder backup.".format(expanded_path))
-
-            # Add path to config ensuring no duplicates.
-            updated_config_key = set(config[config_key] + [path])
-            config[config_key] = list(updated_config_key)
+            config = add_dot_path_to_config(config, expanded_path)
             write_config(config)
             break
 
