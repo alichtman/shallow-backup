@@ -104,9 +104,6 @@ def test_adding_a_dot_twice_keeps_its_conditions(sandbox, answer):
     assert sandbox.read_config()["dotfiles"] == dotfiles
 
 
-@pytest.mark.xfail(
-    strict=True, reason="BUG: adding a config from the menu asks for a path forever"
-)
 def test_add_config(sandbox, answer):
     settings = sandbox.home / "settings"
     settings.write_text("")

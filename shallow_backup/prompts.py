@@ -93,7 +93,7 @@ def add_to_config_prompt():
             write_config(config)
             break
 
-        elif section == "config":
+        elif section == "configs":
             # Prompt for folder name
             print_green_bold("Enter a name for this config:")
             dir_name = input()
