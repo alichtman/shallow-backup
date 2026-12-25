@@ -62,18 +62,7 @@ def test_platform_directories(sandbox, monkeypatch, system, fonts, applications)
     assert "vscode/settings" in compatibility.get_config_paths().values()
 
 
-@pytest.mark.parametrize(
-    "system",
-    [
-        "Darwin",
-        pytest.param(
-            "Linux",
-            marks=pytest.mark.xfail(
-                strict=True, reason="BUG: Linux paths start at /.config, not ~/.config"
-            ),
-        ),
-    ],
-)
+@pytest.mark.parametrize("system", ["Darwin", "Linux"])
 def test_config_paths_are_in_home(sandbox, monkeypatch, system):
     monkeypatch.setattr("platform.system", lambda: system)
     for path in compatibility.get_config_paths():
