@@ -1,4 +1,5 @@
 import json
+import re
 import shlex
 import threading
 
@@ -129,26 +130,47 @@ def test_reinstall_runs_each_package_manager(sandbox, saved_packages, capsys):
     )
     output = capsys.readouterr().out
     assert "Macports reinstallation is not supported" in output
-    assert "these commands failed" not in output
+    assert "may not have been reinstalled" not in output
 
 
-def test_reinstall_lists_failed_commands(sandbox, saved_packages, capsys):
-    sandbox.stub("brew", exit_code=1)
-    sandbox.stub("cargo", exit_code=1)
-    sandbox.stub("code", exit_code=1)
+def failure_summary(capsys):
+    """Everything after the summary's title, without colors."""
+    output = re.sub(r"\x1b\[\d+m", "", capsys.readouterr().out)
+    return output.split("may not have been reinstalled:\n")[1].split("\n\n####")[0]
+
+
+def test_reinstall_prints_errors_per_package_manager(sandbox, saved_packages, capsys):
+    sandbox.stub("brew", stdout="only on stdout\n", exit_code=1)
+    sandbox.stub("gem", stderr="just a warning\n")
+    sandbox.stub("code", stdout="progress\n", stderr="bad\nextension\n", exit_code=1)
 
     reinstall_packages_sb(str(saved_packages))
 
-    summary = capsys.readouterr().out.split("these commands failed")[1]
-    failed = [line[3:] for line in summary.splitlines() if line.startswith(" - ")]
-    assert failed == [
-        f"brew bundle install --file {saved_packages}/brew_list.txt",
-        f"cat {saved_packages}/cargo_list.txt | xargs -L 1 cargo install",
-        "code --install-extension ext.one@1.0",
-        "code --install-extension ext.two@2.0",
-    ]
+    assert failure_summary(capsys).strip() == (
+        f"""brew
+  $ brew bundle install --file {saved_packages}/brew_list.txt
+    only on stdout
+
+vscode
+  $ code --install-extension ext.one@1.0
+    bad
+    extension
+  $ code --install-extension ext.two@2.0
+    bad
+    extension"""
+    )
     # A failure doesn't stop the other package managers
     assert "npm install -g eslint prettier" in sandbox.calls()
+
+
+def test_reinstall_shortens_long_errors(sandbox, saved_packages, capsys):
+    sandbox.stub("cargo", stderr="".join(f"line {i}\n" for i in range(50)), exit_code=1)
+    reinstall_packages_sb(str(saved_packages))
+    summary = failure_summary(capsys)
+    assert "(30 earlier lines hidden)" in summary
+    assert "line 29\n" not in summary
+    assert "line 30\n" in summary
+    assert "line 49" in summary
 
 
 def test_reinstall_reports_missing_package_managers(
@@ -156,9 +178,11 @@ def test_reinstall_reports_missing_package_managers(
 ):
     monkeypatch.setattr("shallow_backup.reinstall.run_cmd", lambda _: None)
     reinstall_packages_sb(str(saved_packages))
-    assert f" - pip3 install -r {saved_packages}/pip3_list.txt" in (
-        capsys.readouterr().out
-    )
+    summary = failure_summary(capsys)
+    # Reported once per package manager, not once per package
+    assert summary.count("Command not found") == 7
+    assert "ext.one" in summary
+    assert "ext.two" not in summary
 
 
 def test_reinstall_order(saved_packages, monkeypatch):
@@ -205,7 +229,7 @@ def test_commands_quote_paths_with_spaces(sandbox, saved_packages, monkeypatch):
 
     monkeypatch.setattr("shallow_backup.reinstall.run_cmd", record)
     reinstall_packages_sb(str(path))
-    for manager in ("brew", "gem", "cargo", "pip", "pip3", "npm"):
+    for manager in ("brew", "pip", "pip3", "npm"):
         assert f"{path}/{manager}_list.txt" in arguments
 
     arguments.clear()

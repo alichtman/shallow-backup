@@ -40,9 +40,9 @@ def run_cmd(command: str | list):
             )
         return sp.run(
             command,
-            stdout=sp.PIPE,
-            stdin=output.stdout if output else None,
-            stderr=sp.DEVNULL,
+            # Output is captured, so nobody would see a prompt. Don't wait for an answer.
+            stdin=output.stdout if output else sp.DEVNULL,
+            capture_output=True,
             check=False,
         )
     except (FileNotFoundError, NotADirectoryError):

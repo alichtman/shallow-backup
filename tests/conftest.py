@@ -35,14 +35,16 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.chdir(cwd)
     get_config_path.cache_clear()
 
-    def stub(name, stdout="", exit_code=0):
+    def stub(name, stdout="", exit_code=0, stderr=""):
         """Put a fake executable on $PATH that logs its arguments."""
         output = tmp_path / f"{name}.stdout"
         output.write_text(stdout)
+        errors = tmp_path / f"{name}.stderr"
+        errors.write_text(stderr)
         script = bin_dir / name
         script.write_text(
             f'#!/bin/sh\necho "{name} $*" >> "{calls_path}"\n'
-            f'/bin/cat "{output}"\nexit {exit_code}\n'
+            f'/bin/cat "{output}"\n/bin/cat "{errors}" >&2\nexit {exit_code}\n'
         )
         script.chmod(0o755)
 

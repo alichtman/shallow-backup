@@ -158,6 +158,27 @@ def reinstall_configs_sb(
     print_section_header("CONFIG REINSTALLATION COMPLETED", Fore.BLUE)
 
 
+def print_reinstall_failures(
+    failures: list[tuple[str, str, str]], max_error_lines: int = 20
+):
+    """Print the commands that failed and their errors, grouped by package manager.
+    :param failures: list of (package manager, command, error output)
+    :param max_error_lines: Only the end of longer errors is shown.
+    """
+    print_red_bold("\nSome packages may not have been reinstalled:")
+    previous_pm = None
+    for pm, command, error in failures:
+        if pm != previous_pm:
+            print_red_bold(f"\n{pm}")
+            previous_pm = pm
+        print_yellow(f"  $ {command}")
+        lines = error.splitlines()
+        if len(lines) > max_error_lines:
+            print(f"    ... ({len(lines) - max_error_lines} earlier lines hidden)")
+        for line in lines[-max_error_lines:]:
+            print(f"    {line}")
+
+
 def reinstall_packages_sb(
     packages_path: str, dry_run: bool = False, verbose: bool = False
 ):
@@ -187,17 +208,24 @@ def reinstall_packages_sb(
         print_yellow(f"\t{mgr}")
     print()
 
-    def reinstall(managers) -> list[str]:
+    def reinstall(managers) -> list[tuple[str, str, str]]:
         """Run the commands for each of these package managers, one at a time.
-        Returns the commands that failed."""
-        failed = []
+        Returns (package manager, command, error output) for each failure."""
+        failures = []
         for pm in managers:
             for command in commands.get(pm, []):
                 process = run_cmd(command)
-                # There is no process if the package manager isn't installed
-                if process is None or process.returncode != 0:
-                    failed.append(command)
-        return failed
+                if process is None:
+                    failures.append(
+                        (pm, command, "Command not found. Is it installed?")
+                    )
+                    # The rest of its commands would fail in the same way
+                    break
+                if process.returncode != 0:
+                    # Some tools print their errors to stdout
+                    error = process.stderr.strip() or process.stdout.strip()
+                    failures.append((pm, command, error.decode(errors="replace")))
+        return failures
 
     # Construct reinstallation commands
     commands = {}
@@ -209,13 +237,15 @@ def reinstall_packages_sb(
             commands[pm] = [f"cat {package_list} | xargs npm install -g"]
         elif pm in ("pip", "pip3"):
             commands[pm] = [f"{pm} install -r {package_list}"]
-        elif pm == "vscode":
-            with open(f"{packages_path}/vscode_list.txt", "r") as file:
+        elif pm in ("gem", "cargo", "vscode"):
+            # Install one package at a time, so that errors can be matched to packages
+            install = "code --install-extension" if pm == "vscode" else f"{pm} install"
+            with open(f"{packages_path}/{pm}_list.txt", "r") as file:
                 commands[pm] = [
-                    f"code --install-extension {package.strip()}" for package in file
+                    f"{install} {package.strip()}"
+                    for package in file
+                    if package.strip()
                 ]
-        elif pm in ("gem", "cargo"):
-            commands[pm] = [f"cat {package_list} | xargs -L 1 {pm} install"]
         elif pm == "macports":
             print_red_bold("WARNING: Macports reinstallation is not supported.")
 
@@ -226,7 +256,7 @@ def reinstall_packages_sb(
         [["brew"]],
         [["gem"], ["cargo"], ["npm"], ["vscode"], ["pip", "pip3"]],
     ]
-    failed_commands = []
+    failures = []
     for groups in stages:
         for pm in [pm for group in groups for pm in group if pm in commands]:
             print_pkg_mgr_reinstall(pm)
@@ -235,14 +265,11 @@ def reinstall_packages_sb(
                     print_yellow_bold(f"$ {command}")
         if not dry_run:
             with ThreadPoolExecutor(max_workers=len(groups)) as executor:
-                for failed in executor.map(reinstall, groups):
-                    failed_commands.extend(failed)
+                for group_failures in executor.map(reinstall, groups):
+                    failures.extend(group_failures)
 
-    if failed_commands:
-        print_red_bold(
-            "\nSome packages may not have been reinstalled, because these commands failed. Run them yourself to see why:"
-        )
-        print_list_pretty(failed_commands)
+    if failures:
+        print_reinstall_failures(failures)
 
     print_section_header("PACKAGE REINSTALLATION COMPLETED", Fore.BLUE)
 
