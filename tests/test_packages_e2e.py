@@ -66,14 +66,14 @@ PACKAGES = {
     ),
 }
 
-# Packages that can't be installed
+# Versions and packages that don't exist
 BROKEN = {
     "brew": 'brew "shallow-backup-no-such-formula"',
-    "gem": "paint --version 0.0.0",
-    "cargo": "b3sum --version 0.0.0",
-    "npm": "semver@0.0.0",
-    "pip": "iniconfig==0.0.0",
-    "pip3": "toml==0.0.0",
+    "gem": "paint --version 999.0.0",
+    "cargo": "b3sum --version 999.0.0",
+    "npm": "semver@999.0.0",
+    "pip": "iniconfig==999.0.0",
+    "pip3": "toml==999.0.0",
 }
 
 
