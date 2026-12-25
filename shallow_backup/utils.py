@@ -40,9 +40,9 @@ def run_cmd(command: str | list):
             )
         return sp.run(
             command,
-            stdout=sp.PIPE,
-            stdin=output.stdout if output else None,
-            stderr=sp.DEVNULL,
+            # Output is captured, so nobody would see a prompt. Don't wait for an answer.
+            stdin=output.stdout if output else sp.DEVNULL,
+            capture_output=True,
             check=False,
         )
     except (FileNotFoundError, NotADirectoryError):
@@ -53,14 +53,16 @@ def run_cmd(command: str | list):
         return None
 
 
-def run_cmd_write_stdout(command: str, filepath: str) -> int:
+def write_cmd_stdout(
+    process: sp.CompletedProcess | None, command: str, filepath: str
+) -> int:
     """
-    Runs a command and then writes its stdout to a file.
-    Returns 0 on success, and -1 on failure.
-    :param: command str representing command to run
+    Writes the stdout of a finished command to a file.
+    Returns 0 on success, and -1 if the command failed.
+    :param: process result of run_cmd(command)
+    :param: command str representing the command that was run
     :param: filepath str file to write command's stdout to
     """
-    process = run_cmd(command)
     if process and process.returncode == 0:
         with open(filepath, "w+") as f:
             f.write(process.stdout.decode("utf-8"))

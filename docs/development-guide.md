@@ -21,6 +21,8 @@ $ uv run pytest --cov --cov-report html:code_coverage
 $ open code_coverage/index.html
 ```
 
+`tests/test_packages_e2e.py` installs and uninstalls real packages, so it only runs in CI. It is skipped on your own computer.
+
 `tests/test_sync_e2e.py` syncs two simulated computers through a shared remote, using the real command in a real terminal. It runs with a stand-in for the AI tool. If you have Claude Code installed and logged in, it also runs with the real one, which uses your account. CI skips that.
 
 ```bash

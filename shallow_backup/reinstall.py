@@ -1,4 +1,5 @@
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shlex import quote
 from shutil import copy, copyfile, copytree
@@ -157,18 +158,31 @@ def reinstall_configs_sb(
     print_section_header("CONFIG REINSTALLATION COMPLETED", Fore.BLUE)
 
 
+def print_reinstall_failures(
+    failures: list[tuple[str, str, str]], max_error_lines: int = 20
+):
+    """Print the commands that failed and their errors, grouped by package manager.
+    :param failures: list of (package manager, command, error output)
+    :param max_error_lines: Only the end of longer errors is shown.
+    """
+    print_red_bold("\nSome packages may not have been reinstalled:")
+    previous_pm = None
+    for pm, command, error in failures:
+        if pm != previous_pm:
+            print_red_bold(f"\n{pm}")
+            previous_pm = pm
+        print_yellow(f"  $ {command}")
+        lines = error.splitlines()
+        if len(lines) > max_error_lines:
+            print(f"    ... ({len(lines) - max_error_lines} earlier lines hidden)")
+        for line in lines[-max_error_lines:]:
+            print(f"    {line}")
+
+
 def reinstall_packages_sb(
     packages_path: str, dry_run: bool = False, verbose: bool = False
 ):
     """Reinstall all packages from the files in backup/installs."""
-
-    def run_cmd_if_no_dry_run(command, dry_run) -> int:
-        if verbose:
-            print_yellow_bold(f"$ {command}")
-        if dry_run:
-            # Return 0 for any processes depending on chained successful commands
-            return 0
-        return run_cmd(command)
 
     exit_if_dir_is_empty(packages_path, "package")
     print_section_header("REINSTALLING PACKAGES", Fore.BLUE)
@@ -194,42 +208,68 @@ def reinstall_packages_sb(
         print_yellow(f"\t{mgr}")
     print()
 
-    # TODO: Multithreading for reinstallation.
-    # Construct reinstallation commands and execute them
+    def reinstall(managers) -> list[tuple[str, str, str]]:
+        """Run the commands for each of these package managers, one at a time.
+        Returns (package manager, command, error output) for each failure."""
+        failures = []
+        for pm in managers:
+            for command in commands.get(pm, []):
+                process = run_cmd(command)
+                if process is None:
+                    failures.append(
+                        (pm, command, "Command not found. Is it installed?")
+                    )
+                    # The rest of its commands would fail in the same way
+                    break
+                if process.returncode != 0:
+                    # Some tools print their errors to stdout
+                    error = process.stderr.strip() or process.stdout.strip()
+                    failures.append((pm, command, error.decode(errors="replace")))
+        return failures
+
+    # Construct reinstallation commands
+    commands = {}
     for pm in package_mgrs:
         package_list = quote(f"{packages_path}/{pm}_list.txt")
         if pm == "brew":
-            print_pkg_mgr_reinstall(pm)
-            cmd = f"brew bundle install --file {package_list}"
-            run_cmd_if_no_dry_run(cmd, dry_run)
+            commands[pm] = [f"brew bundle install --file {package_list}"]
         elif pm == "npm":
-            print_pkg_mgr_reinstall(pm)
-            cmd = f"cat {package_list} | xargs npm install -g"
-            run_cmd_if_no_dry_run(cmd, dry_run)
-        elif pm == "pip":
-            print_pkg_mgr_reinstall(pm)
-            cmd = f"pip install -r {package_list}"
-            run_cmd_if_no_dry_run(cmd, dry_run)
-        elif pm == "pip3":
-            print_pkg_mgr_reinstall(pm)
-            cmd = f"pip3 install -r {package_list}"
-            run_cmd_if_no_dry_run(cmd, dry_run)
-        elif pm == "vscode":
-            print_pkg_mgr_reinstall(pm)
-            with open(f"{packages_path}/vscode_list.txt", "r") as file:
-                for package in file:
-                    cmd = f"code --install-extension {package}"
-                    run_cmd_if_no_dry_run(cmd, dry_run)
+            commands[pm] = [f"cat {package_list} | xargs npm install -g"]
+        elif pm in ("pip", "pip3"):
+            commands[pm] = [f"{pm} install -r {package_list}"]
+        elif pm in ("gem", "cargo", "vscode"):
+            # Install one package at a time, so that errors can be matched to packages
+            install = "code --install-extension" if pm == "vscode" else f"{pm} install"
+            with open(f"{packages_path}/{pm}_list.txt", "r") as file:
+                commands[pm] = [
+                    f"{install} {package.strip()}"
+                    for package in file
+                    if package.strip()
+                ]
         elif pm == "macports":
             print_red_bold("WARNING: Macports reinstallation is not supported.")
-        elif pm == "gem":
+
+    # brew goes first, by itself, because it can install or upgrade the tools and
+    # languages that the other package managers need. The rest don't conflict, except
+    # for pip and pip3, which often share an environment.
+    stages = [
+        [["brew"]],
+        [["gem"], ["cargo"], ["npm"], ["vscode"], ["pip", "pip3"]],
+    ]
+    failures = []
+    for groups in stages:
+        for pm in [pm for group in groups for pm in group if pm in commands]:
             print_pkg_mgr_reinstall(pm)
-            cmd = f"cat {package_list} | xargs -L 1 gem install"
-            run_cmd_if_no_dry_run(cmd, dry_run)
-        elif pm == "cargo":
-            print_pkg_mgr_reinstall(pm)
-            cmd = f"cat {package_list} | xargs -L 1 cargo install"
-            run_cmd_if_no_dry_run(cmd, dry_run)
+            if verbose:
+                for command in commands[pm]:
+                    print_yellow_bold(f"$ {command}")
+        if not dry_run:
+            with ThreadPoolExecutor(max_workers=len(groups)) as executor:
+                for group_failures in executor.map(reinstall, groups):
+                    failures.extend(group_failures)
+
+    if failures:
+        print_reinstall_failures(failures)
 
     print_section_header("PACKAGE REINSTALLATION COMPLETED", Fore.BLUE)
 

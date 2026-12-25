@@ -85,13 +85,29 @@ def test_run_cmd():
     assert utils.run_cmd("echo hello | tr h j | tr o y").stdout == b"jelly\n"
     assert utils.run_cmd(["echo", "a b"]).stdout == b"a b\n"
     assert utils.run_cmd("definitely-not-a-command") is None
+    assert b"/gone" in utils.run_cmd("ls /gone").stderr
 
 
-def test_run_cmd_write_stdout(tmp_path):
+def test_run_cmd_does_not_wait_for_input():
+    """Commands get an empty stdin, instead of sharing ours."""
+    read_end, write_end = os.pipe()
+    original = os.dup(0)
+    os.dup2(read_end, 0)
+    try:
+        os.write(write_end, b"from the terminal")
+        os.close(write_end)
+        assert utils.run_cmd("cat").stdout == b""
+    finally:
+        os.dup2(original, 0)
+        os.close(original)
+        os.close(read_end)
+
+
+def test_write_cmd_stdout(tmp_path):
     output = tmp_path / "out"
-    assert utils.run_cmd_write_stdout("false", str(output)) == -1
+    assert utils.write_cmd_stdout(utils.run_cmd("false"), "false", str(output)) == -1
     assert not output.exists()
-    assert utils.run_cmd_write_stdout("echo hi", str(output)) == 0
+    assert utils.write_cmd_stdout(utils.run_cmd("echo hi"), "echo hi", str(output)) == 0
     assert output.read_text() == "hi\n"
 
 
