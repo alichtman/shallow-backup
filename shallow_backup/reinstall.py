@@ -30,8 +30,11 @@ from .utils import (
 
 
 def find_dotfiles_to_reinstall(dots_path: str) -> list[str]:
-    """Get the paths of ALL files in the backup that will be reinstalled. If .ssh is in the
-    config, that includes the full paths of all dots_path/.ssh/* files."""
+    """
+    Get the full paths of ALL files in the backup that will be reinstalled.
+
+    If .ssh is in the config, that includes all dots_path/.ssh/* files.
+    """
     dotfiles_to_reinstall = []
     for dotfile_path_from_config, options in get_config()[ConfigKeys.DOTFILES].items():
         # Evaluate condition, if specified. Skip if the command doesn't return true.
@@ -55,8 +58,11 @@ def find_dotfiles_to_reinstall(dots_path: str) -> list[str]:
 
 
 def get_reinstall_dest(source: str, dots_path: str, home_path: str) -> str:
-    """Where to install a file from the backup. The absolute file paths prepended with ':'
-    are converted back to valid paths."""
+    """
+    Get the path where a file from the backup should be installed.
+
+    The absolute file paths prepended with ':' are converted back to valid paths.
+    """
     abs_path_start = os.path.join(dots_path, ":")
     if source.startswith(abs_path_start):
         return "/" + source[len(abs_path_start) :]
@@ -211,7 +217,9 @@ def get_install_commands(pm: str, packages_path: str) -> list[str]:
 def run_install_commands(
     commands: list[tuple[str, str]],
 ) -> list[tuple[str, str, str]]:
-    """Run these commands, one at a time.
+    """
+    Run these commands, one at a time.
+
     :param commands: list of (package manager, command)
     :return: (package manager, command, error output) for each failure
     """
