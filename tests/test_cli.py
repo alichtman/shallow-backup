@@ -1,6 +1,7 @@
 from importlib import import_module
 from unittest.mock import MagicMock
 
+import git
 import pytest
 from click.testing import CliRunner
 
@@ -152,6 +153,104 @@ def test_menu_destroy_backup(sandbox, mocks, answer, choice, survives):
     answer(" Destroy backup", choice)
     run()
     assert sandbox.backup.exists() is survives
+
+
+@pytest.mark.parametrize("args", [(), ("--dry-run",)])
+@pytest.mark.parametrize("target", ["all", "dotfiles", "configs", "packages", "fonts"])
+@pytest.mark.parametrize("action", ["Back up", "Reinstall"])
+def test_menu_passes_on_dry_run(mocks, answer, monkeypatch, action, target, args):
+    record = MagicMock()
+    monkeypatch.setattr(main, "record_matching_files", record)
+    dry_run = bool(args)
+    answer(f" {action} {target}")
+    run(*args)
+
+    prefix = "backup" if action == "Back up" else "reinstall"
+    options = getattr(mocks, f"{prefix}_{target}").call_args.kwargs
+    # --dry-run implies --verbose
+    assert options == {"dry_run": dry_run, "verbose": dry_run}
+    if action == "Back up":
+        mocks.git_add_all_commit_push.assert_called_once_with(
+            None if dry_run else "repo", dry_run=dry_run
+        )
+    assert record.called is (not dry_run and target in ("all", "dotfiles"))
+
+
+def test_menu_dry_run_does_not_offer_to_move_the_backup(mocks, answer):
+    answer(" Reinstall fonts")
+    run("--dry-run")
+    assert called(mocks) == ["reinstall_fonts"]
+
+
+def test_menu_dry_run_does_not_destroy_backup(sandbox, mocks, answer):
+    answer(" Destroy backup", " Yes")
+    assert "Would have deleted" in run("--dry-run")
+    assert sandbox.backup.exists()
+
+
+def snapshot(root):
+    """Contents of every file (None for directories) under a path."""
+    return {
+        path: path.read_bytes() if path.is_file() else None for path in root.rglob("*")
+    }
+
+
+@pytest.mark.parametrize(
+    ("args", "choice"),
+    [
+        (["--destroy-backup"], None),
+        (["--delete-config"], None),
+        (["--edit"], None),
+        (["--add-dot", "/bin/sh"], None),
+        (["--backup-all"], None),
+        (["--backup-dots", "--new-path", "elsewhere"], None),
+        (["--backup-dots", "--remote", "url"], None),
+        (["--reinstall-dots"], None),
+        ([], " Back up all"),
+        ([], " Reinstall dotfiles"),
+        ([], " Add path to config"),
+        ([], " Remove path from config"),
+        ([], " Edit config"),
+        ([], " Destroy backup"),
+    ],
+)
+@pytest.mark.parametrize("state", ["no directory", "no repo", "dirty repos"])
+def test_dry_run_changes_no_files(sandbox, answer, monkeypatch, args, choice, state):
+    """Nothing mocked but the menu. Any other prompt fails the test."""
+    for tool in ("trufflehog", "pre-commit", "fake-editor"):
+        sandbox.stub(tool)
+    monkeypatch.setenv("EDITOR", "fake-editor")
+    source = sandbox.root / "tool.conf"
+    source.write_text("installed")
+    sandbox.write_config(dotfiles={str(source): {}})
+    dotfiles = sandbox.backup / "dotfiles"
+    if state == "no directory":
+        sandbox.backup.rmdir()
+    else:
+        dotfiles.mkdir()
+        (dotfiles / f":{str(source)[1:]}").parent.mkdir(parents=True)
+        (dotfiles / f":{str(source)[1:]}").write_text("backed up")
+    if state == "dirty repos":
+        git.Repo.init(dotfiles)
+        git.Repo.init(sandbox.backup)
+    answer(*[choice] if choice else [])
+    before = snapshot(sandbox.root)
+
+    # Reinstalling without a backup is an error
+    reinstalling = "--reinstall-dots" in args or choice == " Reinstall dotfiles"
+    run("--dry-run", *args, exit_code=int(reinstalling and state == "no directory"))
+
+    assert snapshot(sandbox.root) == before
+    assert sandbox.calls() == []
+
+
+def test_dry_run_uses_the_new_path(sandbox, mocks):
+    new_path = sandbox.root / "elsewhere"
+    run("--dry-run", "--new-path", str(new_path), "--backup-dots")
+    mocks.backup_dotfiles.assert_called_once_with(
+        str(new_path / "dotfiles"), dry_run=True, verbose=True, skip=True
+    )
+    assert sandbox.read_config()["backup_path"] == str(sandbox.backup)
 
 
 def test_new_path(sandbox, mocks):

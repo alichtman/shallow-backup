@@ -2,6 +2,7 @@ import os
 import sys
 
 import click
+import git
 from colorama import Fore
 
 from .ai import TOOLS
@@ -19,6 +20,7 @@ from .config import (
     delete_config_file,
     edit_config,
     get_config,
+    get_config_path,
     safe_create_config,
     write_config,
 )
@@ -32,6 +34,7 @@ from .git_wrapper import (
 from .messages import Messages
 from .printing import (
     print_path_blue,
+    print_path_yellow,
     print_red_bold,
     print_version_info,
     prompt_yes_no,
@@ -110,17 +113,21 @@ def run_from_flag(
     git_add_all_commit_push(repo, dry_run=dry_run)
 
 
-def run_from_menu(action: str, target: str, backup_home_path: str, repo, dry_run: bool):
+def run_from_menu(
+    action: str, target: str, backup_home_path: str, repo, dry_run: bool, verbose: bool
+):
     """Do what was selected in the main menu."""
     if action == "back up":
-        back_up(target, backup_home_path)
+        back_up(target, backup_home_path, dry_run=dry_run, verbose=verbose)
         if target in ("all", "dotfiles"):
             handle_separate_git_dir_in_dotfiles(
                 os.path.join(backup_home_path, "dotfiles"), dry_run
             )
-        git_add_all_commit_push(repo)
+        git_add_all_commit_push(repo, dry_run=dry_run)
     elif action == "reinstall":
-        reinstall(target, backup_home_path)
+        reinstall(target, backup_home_path, dry_run=dry_run, verbose=verbose)
+    elif target == "config" and dry_run:
+        print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
     elif target == "config":
         config_actions = {
             "edit": edit_config,
@@ -129,12 +136,14 @@ def run_from_menu(action: str, target: str, backup_home_path: str, repo, dry_run
         }
         config_actions[action]()
     elif action == "destroy":
-        confirm_destroy_backup(backup_home_path)
+        confirm_destroy_backup(backup_home_path, dry_run)
 
 
-def confirm_destroy_backup(backup_home_path: str):
+def confirm_destroy_backup(backup_home_path: str, dry_run: bool):
     """Delete the backup directory if the user agrees."""
-    if prompt_yes_no(
+    if dry_run:
+        print_path_yellow(Messages.DRY_RUN_DESTROY_BACKUP, backup_home_path)
+    elif prompt_yes_no(
         Messages.CONFIRM_ERASE_BACKUP_DIR.format(path=backup_home_path), Fore.RED
     ):
         destroy_backup_dir(backup_home_path)
@@ -142,15 +151,19 @@ def confirm_destroy_backup(backup_home_path: str):
         print_red_bold(Messages.NOT_DELETING_BACKUP_DIR)
 
 
-def set_backup_path(backup_config: dict, new_path: str):
-    """Save a new backup path in the config. Exits if it's a file."""
+def set_backup_path(backup_config: dict, new_path: str, dry_run: bool):
+    """Save a new backup path in the config. Exits if it's a file.
+    A dry run only changes backup_config, so that the rest of the run uses the path."""
     abs_path = os.path.abspath(new_path)
 
     if not check_if_path_is_valid_dir(abs_path):
         sys.exit(1)
 
-    print_path_blue(Messages.UPDATING_BACKUP_PATH, abs_path)
     backup_config[ConfigKeys.BACKUP_PATH] = abs_path
+    if dry_run:
+        print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
+        return
+    print_path_blue(Messages.UPDATING_BACKUP_PATH, abs_path)
     write_config(backup_config)
 
 
@@ -174,6 +187,16 @@ def set_up_backup_repo(backup_home_path: str, remote: str | None):
     return repo
 
 
+def find_backup_repo(backup_home_path: str, remote: str | None) -> git.Repo | None:
+    """Get the backup repo for a dry run, without setting anything up."""
+    if remote:
+        print_path_yellow(Messages.DRY_RUN_SET_REMOTE, remote)
+    if os.path.isdir(os.path.join(backup_home_path, ".git")):
+        return git.Repo(backup_home_path)
+    print_path_yellow(Messages.DRY_RUN_NEW_REPO, backup_home_path)
+    return None
+
+
 def run_admin_action(
     backup_config: dict,
     add_dot: str | None,
@@ -181,15 +204,24 @@ def run_admin_action(
     destroy_backup: bool,
     edit: bool,
     version: bool,
+    dry_run: bool,
 ):
     """Do one administrative action. If there's more than one, the first one here."""
     if version:
         print_version_info()
     elif delete_config:
-        delete_config_file()
+        if dry_run:
+            print_path_yellow(Messages.DRY_RUN_DELETE_CONFIG, get_config_path())
+        else:
+            delete_config_file()
     elif destroy_backup:
         backup_home_path = expand_to_abs_path(get_config()[ConfigKeys.BACKUP_PATH])
-        destroy_backup_dir(backup_home_path)
+        if dry_run:
+            print_path_yellow(Messages.DRY_RUN_DESTROY_BACKUP, backup_home_path)
+        else:
+            destroy_backup_dir(backup_home_path)
+    elif dry_run:
+        print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
     elif edit:
         edit_config()
     else:
@@ -243,7 +275,7 @@ def run_admin_action(
     "--dry-run",
     is_flag=True,
     default=False,
-    help="Don't backup or reinstall any files, just give verbose output.",
+    help="Don't change anything, just give verbose output.",
 )
 @click.option("--new-path", default=None, help="Input a new back up directory path.")
 @click.option(
@@ -385,7 +417,13 @@ def cli(
     # Perform administrative action and exit.
     if admin_action:
         run_admin_action(
-            backup_config, add_dot, delete_config, destroy_backup, edit, version
+            backup_config,
+            add_dot,
+            delete_config,
+            destroy_backup,
+            edit,
+            version,
+            dry_run,
         )
         sys.exit()
 
@@ -395,14 +433,15 @@ def cli(
 
     # User entered a new path, so update the config
     if new_path:
-        set_backup_path(backup_config, new_path)
+        set_backup_path(backup_config, new_path, dry_run)
 
-    # User didn't enter any CLI args so prompt for path update before showing menu
-    elif not has_cli_arg:
+    # User didn't enter any CLI args so prompt for path update before showing menu.
+    # Not in a dry run, because updating the path moves the backup repo.
+    elif not has_cli_arg and not dry_run:
         path_update_prompt(backup_config)
 
     # Create backup directory and do git setup
-    backup_home_path = expand_to_abs_path(get_config()[ConfigKeys.BACKUP_PATH])
+    backup_home_path = expand_to_abs_path(backup_config[ConfigKeys.BACKUP_PATH])
     if sync_dots:
         # Before anything below regenerates .gitignore: sync needs a clean repo.
         sys.exit(
@@ -412,7 +451,10 @@ def cli(
                 ai_tool=False if no_ai else ai_tool,
             )
         )
-    repo = set_up_backup_repo(backup_home_path, remote)
+    if dry_run:
+        repo = find_backup_repo(backup_home_path, remote)
+    else:
+        repo = set_up_backup_repo(backup_home_path, remote)
 
     if selected:
         action, target = selected
@@ -420,7 +462,7 @@ def cli(
     # No command line options, show action menu and process selected option.
     else:
         action, _, target = main_menu_prompt().rpartition(" ")
-        run_from_menu(action, target, backup_home_path, repo, dry_run)
+        run_from_menu(action, target, backup_home_path, repo, dry_run, verbose)
 
     synced_dotfiles = action in ("back up", "reinstall") and target in (
         "all",

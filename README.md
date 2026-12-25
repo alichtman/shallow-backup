@@ -111,9 +111,7 @@ Options:
   --backup-packages            Back up package libraries.
   --delete-config              Delete config file.
   --destroy-backup             Delete backup directory.
-  --dry-run                    Don't backup or reinstall any files, just give
-                               verbose output.
-
+  --dry-run                    Don't change anything, just give verbose output.
   --new-path TEXT              Input a new back up directory path.
   --no-new-backup-path-prompt  Skip setting new back up directory path prompt.
   --no-splash                  Don't display splash screen.

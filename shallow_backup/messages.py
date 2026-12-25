@@ -24,6 +24,7 @@ class Messages:
     CREATED_DIRECTORY = "Created directory:"
     NO_BACKUP_FOUND = "No {backup_type} backup found."
     DELETING_BACKUP_DIR = "Deleting backup directory:"
+    DRY_RUN_DESTROY_BACKUP = "Dry run: Would have deleted backup directory:"
     DELETE_ERROR = "Error: {path} - {error}"
     COPY_ERROR = "Error copying:"
     COPY_ERROR_HINT = " -> This may mean you have an error in your config."
@@ -38,6 +39,8 @@ class Messages:
         "\t$ chmod 644 {path}"
     )
     DELETING_CONFIG = "Deleting config file."
+    DRY_RUN_CONFIG = "Dry run: Not changing the config file:"
+    DRY_RUN_DELETE_CONFIG = "Dry run: Would have deleted config file:"
     NO_CONFIG_FOUND = "ERROR: No config file found."
     INVALID_FILE_PATH = "Invalid file path:"
     ADDED_PATH = "Added:"
@@ -147,7 +150,9 @@ class Messages:
     CONFIRM_PRE_COMMIT_UPDATE = "Apply update?"
     UPDATING_PRE_COMMIT_CONFIG = "Updating pre-commit config file..."
     CONFIRM_COMMIT = "Make a commit (with a trufflehog pre-commit hook)? Ctrl-C to exit"
-    DRY_RUN_COMMIT = "Dry run: Would have made a commit!"
+    DRY_RUN_COMMIT = "Dry run: Would have offered to commit any changes."
+    DRY_RUN_NEW_REPO = "Dry run: Would have set up a new backup repo in:"
+    DRY_RUN_SET_REMOTE = "Dry run: Would have set remote URL to:"
     COMMITTING = "Making new commit..."
     COMMIT_FAILED = (
         "Failed to make a commit. The two most likely reasons for this are:\n"

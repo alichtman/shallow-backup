@@ -72,12 +72,21 @@ def test_push_without_a_remote_is_skipped(sandbox, repo, answer):
     assert commit_count(repo) == 2
 
 
-@pytest.mark.parametrize(("choice", "dry_run"), [(NO, False), (YES, True)])
-def test_no_commit_when_declined_or_dry_run(sandbox, repo, answer, choice, dry_run):
+def test_no_commit_when_declined(sandbox, repo, answer):
     (sandbox.backup / "tracked").write_text("two")
-    answer(choice)
-    git_add_all_commit_push(repo, dry_run=dry_run)
+    answer(NO)
+    git_add_all_commit_push(repo)
     assert commit_count(repo) == 1
+
+
+def test_dry_run_does_not_commit_stage_or_install_the_hook(sandbox, repo, answer):
+    (sandbox.backup / "tracked").write_text("two")
+    answer()
+    git_add_all_commit_push(repo, dry_run=True)
+    assert commit_count(repo) == 1
+    assert repo.git.diff("--cached", "--name-only") == ""
+    assert not (sandbox.backup / ".pre-commit-config.yaml").exists()
+    assert sandbox.calls() == []
 
 
 def test_failed_commit_exits(sandbox, repo, answer, monkeypatch):
