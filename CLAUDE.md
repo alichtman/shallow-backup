@@ -64,7 +64,7 @@ shallow_backup/
 
 **Reinstall:** Read backup dir → evaluate per-file reinstall conditions → copy files back to original locations. Absolute paths stored with `:` prefix in config.
 
-**Dotfile backup** uses multiprocessing for parallel file copying. Supports conditional backup/reinstall via bash expressions in config (`backup_condition` / `reinstall_condition`).
+**Dotfile backup** copies files in parallel with a thread pool. Supports conditional backup/reinstall via bash expressions in config (`backup_condition` / `reinstall_condition`).
 
 **Multi-system sync** (see README "Recipes" section, `git_wrapper.py`, `compatibility.py`, `backup.py`, `reinstall.py`): The backup directory is a git repo. The documented workflow for syncing dotfiles across machines (from README → "Synchronize dotfiles on multiple computers"):
 1. **Machine A:** `shallow-backup --backup-dots` → commit and push to remote.
