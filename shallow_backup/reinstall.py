@@ -1,4 +1,5 @@
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shlex import quote
 from shutil import copy, copyfile, copytree
@@ -162,14 +163,6 @@ def reinstall_packages_sb(
 ):
     """Reinstall all packages from the files in backup/installs."""
 
-    def run_cmd_if_no_dry_run(command, dry_run) -> int:
-        if verbose:
-            print_yellow_bold(f"$ {command}")
-        if dry_run:
-            # Return 0 for any processes depending on chained successful commands
-            return 0
-        return run_cmd(command)
-
     exit_if_dir_is_empty(packages_path, "package")
     print_section_header("REINSTALLING PACKAGES", Fore.BLUE)
 
@@ -194,42 +187,48 @@ def reinstall_packages_sb(
         print_yellow(f"\t{mgr}")
     print()
 
-    # TODO: Multithreading for reinstallation.
-    # Construct reinstallation commands and execute them
+    def reinstall(managers):
+        """Run the commands for each of these package managers, one at a time."""
+        for pm in managers:
+            for command in commands.get(pm, []):
+                run_cmd(command)
+
+    # Construct reinstallation commands
+    commands = {}
     for pm in package_mgrs:
         package_list = quote(f"{packages_path}/{pm}_list.txt")
         if pm == "brew":
-            print_pkg_mgr_reinstall(pm)
-            cmd = f"brew bundle install --file {package_list}"
-            run_cmd_if_no_dry_run(cmd, dry_run)
+            commands[pm] = [f"brew bundle install --file {package_list}"]
         elif pm == "npm":
-            print_pkg_mgr_reinstall(pm)
-            cmd = f"cat {package_list} | xargs npm install -g"
-            run_cmd_if_no_dry_run(cmd, dry_run)
-        elif pm == "pip":
-            print_pkg_mgr_reinstall(pm)
-            cmd = f"pip install -r {package_list}"
-            run_cmd_if_no_dry_run(cmd, dry_run)
-        elif pm == "pip3":
-            print_pkg_mgr_reinstall(pm)
-            cmd = f"pip3 install -r {package_list}"
-            run_cmd_if_no_dry_run(cmd, dry_run)
+            commands[pm] = [f"cat {package_list} | xargs npm install -g"]
+        elif pm in ("pip", "pip3"):
+            commands[pm] = [f"{pm} install -r {package_list}"]
         elif pm == "vscode":
-            print_pkg_mgr_reinstall(pm)
             with open(f"{packages_path}/vscode_list.txt", "r") as file:
-                for package in file:
-                    cmd = f"code --install-extension {package}"
-                    run_cmd_if_no_dry_run(cmd, dry_run)
+                commands[pm] = [
+                    f"code --install-extension {package.strip()}" for package in file
+                ]
+        elif pm in ("gem", "cargo"):
+            commands[pm] = [f"cat {package_list} | xargs -L 1 {pm} install"]
         elif pm == "macports":
             print_red_bold("WARNING: Macports reinstallation is not supported.")
-        elif pm == "gem":
+
+    # brew goes first, by itself, because it can install or upgrade the tools and
+    # languages that the other package managers need. The rest don't conflict, except
+    # for pip and pip3, which often share an environment.
+    stages = [
+        [["brew"]],
+        [["gem"], ["cargo"], ["npm"], ["vscode"], ["pip", "pip3"]],
+    ]
+    for groups in stages:
+        for pm in [pm for group in groups for pm in group if pm in commands]:
             print_pkg_mgr_reinstall(pm)
-            cmd = f"cat {package_list} | xargs -L 1 gem install"
-            run_cmd_if_no_dry_run(cmd, dry_run)
-        elif pm == "cargo":
-            print_pkg_mgr_reinstall(pm)
-            cmd = f"cat {package_list} | xargs -L 1 cargo install"
-            run_cmd_if_no_dry_run(cmd, dry_run)
+            if verbose:
+                for command in commands[pm]:
+                    print_yellow_bold(f"$ {command}")
+        if not dry_run:
+            with ThreadPoolExecutor(max_workers=len(groups)) as executor:
+                list(executor.map(reinstall, groups))
 
     print_section_header("PACKAGE REINSTALLATION COMPLETED", Fore.BLUE)
 

@@ -130,6 +130,28 @@ def test_reinstall_runs_each_package_manager(sandbox, saved_packages, capsys):
     assert "Macports reinstallation is not supported" in capsys.readouterr().out
 
 
+def test_reinstall_order(saved_packages, monkeypatch):
+    """brew runs first and alone, pip and pip3 take turns, and the rest overlap."""
+    barrier = threading.Barrier(5, timeout=5)
+    events = []
+
+    def fake_run_cmd(command):
+        words = shlex.split(command)
+        manager = next(word for word in words if word in MANAGERS)
+        events.append(("start", manager))
+        # Only passes if one command from each of the five groups is running
+        if manager in ("gem", "cargo", "npm", "pip") or "ext.one@1.0" in words:
+            barrier.wait()
+        events.append(("end", manager))
+
+    monkeypatch.setattr("shallow_backup.reinstall.run_cmd", fake_run_cmd)
+    reinstall_packages_sb(str(saved_packages))
+
+    assert events[:2] == [("start", "brew"), ("end", "brew")]
+    assert events.index(("end", "pip")) < events.index(("start", "pip3"))
+    assert {manager for _, manager in events} == set(MANAGERS) - {"port"}
+
+
 def test_reinstall_dry_run_runs_nothing(sandbox, saved_packages, capsys):
     reinstall_packages_sb(str(saved_packages), dry_run=True, verbose=True)
 
