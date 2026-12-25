@@ -112,11 +112,6 @@ def test_add_config(sandbox, answer):
     assert sandbox.read_config()["config_mapping"] == {str(settings): "app"}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: removing a path turns the section into a list, which breaks "
-    "every later backup",
-)
 @pytest.mark.parametrize(
     ("menu", "section"), [(" Dotfiles", "dotfiles"), (" Configs", "config_mapping")]
 )

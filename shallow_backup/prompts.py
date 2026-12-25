@@ -123,7 +123,7 @@ def remove_from_config_prompt():
             + Style.BRIGHT
             + "Which section would you like to remove a path from?"
             + Fore.BLUE,
-            choices=[" Dotfiles", " Dotfolders", " Configs"],
+            choices=[" Dotfiles", " Configs"],
         )
     ]
 
@@ -131,22 +131,16 @@ def remove_from_config_prompt():
     section = inquirer.prompt(section_prompt).get("choice").strip().lower()
     if section == "configs":
         section = "config_mapping"
-    paths = config[section]
-    # Get only backup paths, not dest paths if it's a dictionary.
-    if isinstance(paths, dict):
-        paths = list(paths.keys())
-
     path_prompt = [
         inquirer.List(
             "choice",
             message=Fore.GREEN + Style.BRIGHT + "Select a path to remove." + Fore.BLUE,
-            choices=paths,
+            choices=list(config[section]),
         )
     ]
     path_to_remove = inquirer.prompt(path_prompt).get("choice")
     print_blue_bold("Removing {} from backup...".format(path_to_remove))
-    paths.remove(path_to_remove)
-    config[section] = paths
+    del config[section][path_to_remove]
     write_config(config)
 
 
