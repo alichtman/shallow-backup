@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import stat
 import sys
 from functools import lru_cache
@@ -53,10 +54,45 @@ def get_config() -> dict:
 
 def write_config(config) -> None:
     """
-    Write to config file
+    Write to config file, keeping the formatting of the existing one.
     """
-    with open(get_config_path(), "w") as file:
-        json.dump(config, file, indent=4)
+    config_path = get_config_path()
+    existing = ""
+    if path.exists(config_path):
+        with open(config_path) as file:
+            existing = file.read()
+    indent = re.search(r"^([ \t]+)\S", existing, re.MULTILINE)
+    text = json.dumps(
+        config,
+        indent=indent.group(1) if indent else 4,
+        ensure_ascii=existing.isascii(),
+    )
+    with open(config_path, "w") as file:
+        file.write(text + ("\n" if existing.endswith("\n") else ""))
+
+
+def add_config_value(text: str, key: str, value) -> str:
+    """
+    Set a top level key that is missing or null, without changing anything else in the file.
+    :param text: Contents of a config file.
+    """
+    expected = {**json.loads(text), key: value}
+    name, new_value = json.dumps(key), json.dumps(value)
+    if key in json.loads(text):
+        result = re.sub(
+            rf"({re.escape(name)}\s*:\s*)null", rf"\g<1>{new_value}", text, count=1
+        )
+    else:
+        before, _, after = text.rpartition("}")
+        body = before.rstrip()
+        indent = re.search(r"^([ \t]+)\S", text, re.MULTILINE)
+        separator = "\n" + indent.group(1) if indent else " "
+        comma = "" if body.endswith("{") else ","
+        end = before[len(body) :]
+        result = f"{body}{comma}{separator}{name}: {new_value}{end}}}{after}"
+    if json.loads(result) != expected:
+        raise ValueError(f"Couldn't add {key} to the config")
+    return result
 
 
 def get_default_config() -> dict:

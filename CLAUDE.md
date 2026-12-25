@@ -49,6 +49,8 @@ shallow_backup/
 ├── backup.py          # backup_dotfiles(), backup_configs(), backup_packages(), backup_fonts()
 ├── reinstall.py       # reinstall_dots_sb(), reinstall_configs_sb(), reinstall_packages_sb(), reinstall_fonts_sb()
 ├── config.py          # JSON config file management (load, write, defaults)
+├── sync.py            # --sync-dots: three-way merge of installed dotfiles and the repo
+├── ai.py              # Optional AI review for --sync-dots (claude, codex, muse)
 ├── git_wrapper.py     # Git init, commit, push, trufflehog hook installation
 ├── utils.py           # Shell commands, file ops, path helpers, condition evaluation
 ├── prompts.py         # Interactive menus (inquirer-based)
@@ -66,11 +68,7 @@ shallow_backup/
 
 **Dotfile backup** uses multiprocessing for parallel file copying. Supports conditional backup/reinstall via bash expressions in config (`backup_condition` / `reinstall_condition`).
 
-**Multi-system sync** (see README "Recipes" section, `git_wrapper.py`, `compatibility.py`, `backup.py`, `reinstall.py`): The backup directory is a git repo. The documented workflow for syncing dotfiles across machines (from README → "Synchronize dotfiles on multiple computers"):
-1. **Machine A:** `shallow-backup --backup-dots` → commit and push to remote.
-2. **Machine B:** Pull changes, run `shallow-backup --backup-dots`, resolve merge conflicts to produce a unified version.
-3. Commit, push, then `shallow-backup --reinstall-dots` on Machine B.
-4. **Machine A:** Pull and `shallow-backup --reinstall-dots`. Both machines are now in sync.
+**Multi-system sync** (`sync.py`, README → "Synchronize dotfiles on multiple computers"): `--sync-dots` does a per-file three-way merge between the installed dotfiles, `HEAD` of the dotfiles repo, and the last synced version of each file, which is recorded in the local ref `refs/shallow-backup/synced`. `make_plan()` only reads; nothing changes until the user approves. `--backup-dots` and `--reinstall-dots` update the record for files that are identical on both sides. Don't tell users to run `--backup-dots` on a machine that is behind the repo: it silently reverts newer changes.
 
 For a fresh machine (README → "Reinstall dotfiles from a backup"): clone the backup repo, set `backup_path` in the config to point at it, then run `shallow-backup --reinstall-dots`.
 
@@ -86,7 +84,7 @@ For a fresh machine (README → "Reinstall dotfiles from a backup"): clone the b
 
 JSON config at `$SHALLOW_BACKUP_CONFIG_DIR/shallow-backup.json`, falling back to `$XDG_CONFIG_HOME/shallow-backup.json`, then `~/.config/shallow-backup.json`.
 
-Key fields: `backup_path`, `dotfiles` (with optional conditions), `config_mapping`, `root-gitignore`, `dotfiles-gitignore`.
+Key fields: `backup_path`, `dotfiles` (with optional conditions), `config_mapping`, `root-gitignore`, `dotfiles-gitignore`, `ai_tool`. `write_config()` keeps the formatting of the existing file.
 
 ### Dependencies
 

@@ -4,6 +4,7 @@ import sys
 import click
 from colorama import Fore
 
+from .ai import TOOLS
 from .backup import (
     backup_all,
     backup_configs,
@@ -44,6 +45,7 @@ from .reinstall import (
     reinstall_fonts_sb,
     reinstall_packages_sb,
 )
+from .sync import record_matching_files, sync_dotfiles
 from .upgrade import check_if_config_upgrade_needed
 from .utils import (
     check_if_path_is_valid_dir,
@@ -127,6 +129,21 @@ from .utils import (
 @click.option(
     "--reinstall-packages", is_flag=True, default=False, help="Reinstall packages."
 )
+@click.option(
+    "--sync-dots",
+    is_flag=True,
+    default=False,
+    help="Merge this machine's dotfiles with the repo, then install the result.",
+)
+@click.option(
+    "--ai-tool",
+    type=click.Choice(list(TOOLS)),
+    default=None,
+    help="AI tool to help with --sync-dots, instead of ai_tool in the config.",
+)
+@click.option(
+    "--no-ai", is_flag=True, default=False, help="Don't use AI for --sync-dots."
+)
 @click.option("--remote", default=None, help="Set remote URL for the git repo.")
 @click.option(
     "--verbose",
@@ -162,6 +179,9 @@ def cli(
     reinstall_dots,
     reinstall_fonts,
     reinstall_packages,
+    sync_dots,
+    ai_tool,
+    no_ai,
     remote,
     verbose,
     edit,
@@ -196,6 +216,7 @@ def cli(
             reinstall_all,
             reinstall_configs,
             reinstall_packages,
+            sync_dots,
         ]
     )
     skip_prompt = any(
@@ -252,6 +273,15 @@ def cli(
 
     # Create backup directory and do git setup
     backup_home_path = expand_to_abs_path(get_config()["backup_path"])
+    if sync_dots:
+        # Before anything below regenerates .gitignore: sync needs a clean repo.
+        sys.exit(
+            sync_dotfiles(
+                os.path.join(backup_home_path, "dotfiles"),
+                dry_run=dry_run,
+                ai_tool=False if no_ai else ai_tool,
+            )
+        )
     mkdir_warn_overwrite(backup_home_path)
     repo, new_git_repo_created = safe_git_init(backup_home_path)
     create_gitignore(backup_home_path, "root-gitignore")
@@ -270,6 +300,10 @@ def cli(
     configs_path = os.path.join(backup_home_path, "configs")
     packages_path = os.path.join(backup_home_path, "packages")
     fonts_path = os.path.join(backup_home_path, "fonts")
+
+    synced_dotfiles = any(
+        [backup_all_flag, backup_dots_flag, reinstall_all, reinstall_dots]
+    )
 
     # Command line options
     if skip_prompt:
@@ -319,6 +353,10 @@ def cli(
     else:
         selection = main_menu_prompt()
         action, _, target = selection.rpartition(" ")
+        synced_dotfiles = action in ("back up", "reinstall") and target in (
+            "all",
+            "dotfiles",
+        )
         if action == "back up":
             if target == "all":
                 backup_all(dotfiles_path, packages_path, fonts_path, configs_path)
@@ -362,6 +400,9 @@ def cli(
                 print_red_bold(
                     "Exiting to prevent accidental deletion of backup directory."
                 )
+
+    if synced_dotfiles and not dry_run:
+        record_matching_files(dotfiles_path)
 
     sys.exit()
 
