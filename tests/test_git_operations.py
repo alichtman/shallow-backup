@@ -97,16 +97,19 @@ def test_clean_repo_is_left_alone(repo, capsys):
     assert "No changes to commit" in capsys.readouterr().out
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: untracked files don't count as changes, so a first backup (or "
-    "one that only adds files) is never committed",
-)
 def test_only_new_files_are_committed(sandbox, repo, answer):
     (sandbox.backup / "new").write_text("new")
     answer(YES, NO)
     git_add_all_commit_push(repo)
     assert commit_count(repo) == 2
+
+
+def test_first_backup_is_committed(sandbox, repo, answer):
+    new_repo = git.Repo.init(sandbox.root / "new-backup")
+    (sandbox.root / "new-backup" / "new").write_text("new")
+    answer(YES, NO)
+    git_add_all_commit_push(new_repo)
+    assert commit_count(new_repo) == 1
 
 
 @pytest.mark.parametrize("missing", ["trufflehog", "pre-commit"])
