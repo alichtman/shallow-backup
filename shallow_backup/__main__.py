@@ -205,6 +205,7 @@ def cli(
             backup_configs_flag,
             backup_packages_flag,
             backup_fonts_flag,
+            reinstall_all,
             reinstall_packages,
             reinstall_configs,
             reinstall_dots,
