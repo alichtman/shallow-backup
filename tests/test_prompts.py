@@ -52,11 +52,6 @@ def test_path_update_moves_repo_and_retries_on_a_file(sandbox, answer):
     assert (dest / ".gitignore").read_text() == "ignored"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: '~' in the current backup path (the default config) isn't "
-    "expanded, so the git repo is left behind",
-)
 def test_path_update_moves_repo_from_home_relative_path(sandbox, answer):
     git.Repo.init(sandbox.home / "shallow-backup")
     sandbox.write_config(backup_path="~/shallow-backup")

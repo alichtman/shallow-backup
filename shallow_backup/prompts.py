@@ -28,7 +28,7 @@ def path_update_prompt(config):
 
             print_path_blue("\nUpdating shallow-backup path to:", abs_path)
             mkdir_warn_overwrite(abs_path)
-            move_git_repo(current_path, abs_path)
+            move_git_repo(expand_to_abs_path(current_path), abs_path)
             config["backup_path"] = abs_path
             write_config(config)
             return
