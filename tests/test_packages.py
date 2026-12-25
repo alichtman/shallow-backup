@@ -127,7 +127,38 @@ def test_reinstall_runs_each_package_manager(sandbox, saved_packages, capsys):
             "code --install-extension ext.two@2.0",
         ]
     )
-    assert "Macports reinstallation is not supported" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "Macports reinstallation is not supported" in output
+    assert "these commands failed" not in output
+
+
+def test_reinstall_lists_failed_commands(sandbox, saved_packages, capsys):
+    sandbox.stub("brew", exit_code=1)
+    sandbox.stub("cargo", exit_code=1)
+    sandbox.stub("code", exit_code=1)
+
+    reinstall_packages_sb(str(saved_packages))
+
+    summary = capsys.readouterr().out.split("these commands failed")[1]
+    failed = [line[3:] for line in summary.splitlines() if line.startswith(" - ")]
+    assert failed == [
+        f"brew bundle install --file {saved_packages}/brew_list.txt",
+        f"cat {saved_packages}/cargo_list.txt | xargs -L 1 cargo install",
+        "code --install-extension ext.one@1.0",
+        "code --install-extension ext.two@2.0",
+    ]
+    # A failure doesn't stop the other package managers
+    assert "npm install -g eslint prettier" in sandbox.calls()
+
+
+def test_reinstall_reports_missing_package_managers(
+    saved_packages, monkeypatch, capsys
+):
+    monkeypatch.setattr("shallow_backup.reinstall.run_cmd", lambda _: None)
+    reinstall_packages_sb(str(saved_packages))
+    assert f" - pip3 install -r {saved_packages}/pip3_list.txt" in (
+        capsys.readouterr().out
+    )
 
 
 def test_reinstall_order(saved_packages, monkeypatch):

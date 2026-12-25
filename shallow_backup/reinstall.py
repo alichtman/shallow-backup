@@ -187,11 +187,17 @@ def reinstall_packages_sb(
         print_yellow(f"\t{mgr}")
     print()
 
-    def reinstall(managers):
-        """Run the commands for each of these package managers, one at a time."""
+    def reinstall(managers) -> list[str]:
+        """Run the commands for each of these package managers, one at a time.
+        Returns the commands that failed."""
+        failed = []
         for pm in managers:
             for command in commands.get(pm, []):
-                run_cmd(command)
+                process = run_cmd(command)
+                # There is no process if the package manager isn't installed
+                if process is None or process.returncode != 0:
+                    failed.append(command)
+        return failed
 
     # Construct reinstallation commands
     commands = {}
@@ -220,6 +226,7 @@ def reinstall_packages_sb(
         [["brew"]],
         [["gem"], ["cargo"], ["npm"], ["vscode"], ["pip", "pip3"]],
     ]
+    failed_commands = []
     for groups in stages:
         for pm in [pm for group in groups for pm in group if pm in commands]:
             print_pkg_mgr_reinstall(pm)
@@ -228,7 +235,14 @@ def reinstall_packages_sb(
                     print_yellow_bold(f"$ {command}")
         if not dry_run:
             with ThreadPoolExecutor(max_workers=len(groups)) as executor:
-                list(executor.map(reinstall, groups))
+                for failed in executor.map(reinstall, groups):
+                    failed_commands.extend(failed)
+
+    if failed_commands:
+        print_red_bold(
+            "\nSome packages may not have been reinstalled, because these commands failed. Run them yourself to see why:"
+        )
+        print_list_pretty(failed_commands)
 
     print_section_header("PACKAGE REINSTALLATION COMPLETED", Fore.BLUE)
 
