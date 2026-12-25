@@ -154,6 +154,8 @@ Run `shallow-backup --sync-dots` on each computer. It:
 
 Add `--dry-run` to only see what would change.
 
+If the repo's config has a new [`backup_condition` or `reinstall_condition`](#conditional-backup-and-reinstallation), you're asked before that command runs. `--dry-run` never runs new ones.
+
 ![Syncing dotfiles with help from Claude](img/sync-dots-demo.gif)
 
 > **Warning**

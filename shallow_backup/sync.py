@@ -28,6 +28,7 @@ import sys
 import tempfile
 import textwrap
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
@@ -111,6 +112,8 @@ class Plan:
     # backup conditions.
     installed: Tree
     no_install: set[str] = field(default_factory=set)
+    # Files that this sync doesn't look at, so their changes aren't merged.
+    left_alone: set[str] = field(default_factory=set)
     # The merged shallow-backup config.
     config: dict = field(default_factory=dict)
     guessed: list[str] = field(default_factory=list)
@@ -489,6 +492,11 @@ def merge_file(
     return item(ours, CONFLICT, contents)
 
 
+def printable(text: str) -> str:
+    """Show control characters, so that they can't hide a part of the text."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
 def parse_config(contents: bytes) -> dict:
     try:
         config = json.loads(contents)
@@ -497,11 +505,19 @@ def parse_config(contents: bytes) -> dict:
     return config if isinstance(config, dict) else {}
 
 
-def make_plan(repo: DotfilesRepo, home: str, config: dict, config_path: str) -> Plan:
+def make_plan(
+    repo: DotfilesRepo,
+    home: str,
+    config: dict,
+    config_path: str,
+    may_run: Callable[[str, str], bool] = lambda entry, command: False,
+) -> Plan:
     """
     Work out what a sync would do, without changing the repo's files or this machine's.
     :param config: This machine's shallow-backup config.
     :param config_path: Repo path of the shallow-backup config.
+    :param may_run: Whether to run the command of a condition that isn't in this machine's
+                    config yet. Called with the config entry and the command.
     """
     head = repo.dotfiles_tree("HEAD")
     synced = repo.synced_tree()
@@ -543,7 +559,16 @@ def make_plan(repo: DotfilesRepo, home: str, config: dict, config_path: str) -> 
             options.setdefault(entry, entry_options or {})
     ignore_patterns = [p for cfg in configs for p in cfg.get("dotfiles-gitignore", [])]
 
-    no_backup, no_install = [], []
+    # Conditions are shell commands. The ones in this machine's config run anyway, but the
+    # repo's config may have new ones from someone else, that the user hasn't seen.
+    allowed = {
+        entry_options.get(key): True
+        for entry_options in config.get("dotfiles", {}).values()
+        for key in ("backup_condition", "reinstall_condition")
+        if entry_options
+    }
+
+    no_backup, no_install, unchecked = [], [], {}
     entries = []
     for entry, entry_options in options.items():
         path = to_repo_path(entry)
@@ -554,7 +579,13 @@ def make_plan(repo: DotfilesRepo, home: str, config: dict, config_path: str) -> 
             ("backup_condition", "backup", no_backup),
             ("reinstall_condition", "reinstall", no_install),
         ):
-            if not evaluate_condition(entry_options.get(key, ""), action, entry):
+            command = entry_options.get(key, "")
+            if command and command not in allowed:
+                allowed[command] = may_run(entry, command)
+            if command and not allowed[command]:
+                unchecked[path] = command
+                break
+            if not evaluate_condition(command, action, entry):
                 skipped.append(path)
 
     def matches(path: str, parents) -> bool:
@@ -566,14 +597,22 @@ def make_plan(repo: DotfilesRepo, home: str, config: dict, config_path: str) -> 
     for path, reason in sorted(machine.blocked.items()):
         plan.warnings.append(f"Skipped {path}: {reason}")
 
+    for path, command in unchecked.items():
+        plan.warnings.append(
+            f"Not checked, so left alone: {path}. The repo's config has a new command for "
+            f"it: {printable(command)}"
+        )
+
     for path in sorted(tracked | set(machine.files)):
         if not matches(path, entries):
             continue
         ours, here = head.get(path), machine.files.get(path)
         special = [f for f in (ours, synced.get(path)) if f and f.mode[:3] != "100"]
-        if special or matches(path, machine.blocked):
-            # Symlinks, submodules and unreadable files: leave both sides alone.
+        if special or matches(path, machine.blocked) or matches(path, unchecked):
+            # Symlinks, submodules, unreadable files, and files with a condition that we
+            # didn't run: leave both sides alone.
             plan.no_install.add(path)
+            plan.left_alone.add(path)
             if ours:
                 plan.items.append(Item(path, None, ours, None, ours, SAME))
             continue
@@ -680,6 +719,18 @@ def print_plan(plan: Plan) -> None:
             f"\nThere's no record of the last sync for {len(plan.guessed)} files, so I "
             "guessed it from the repo's history. Check the changes carefully."
         )
+
+
+def ask_to_run(entry: str, command: str) -> bool:
+    print_yellow_bold(
+        f"\nThe repo's config has a new command that decides whether to sync {entry}:"
+    )
+    print(f"  {printable(command)}")
+    print(
+        "If you don't run it, this sync leaves the file alone. After you install the new\n"
+        "config, shallow-backup runs it without asking."
+    )
+    return prompt_yes_no("Run it?", Fore.YELLOW, invert=True)
 
 
 def choose(message: str, choices: list[tuple[str, str]]) -> str:
@@ -1138,7 +1189,13 @@ def _sync_dotfiles(
     else:
         update_from_remote(repo)
 
-    plan = make_plan(repo, home, get_config(), config_repo_path())
+    plan = make_plan(
+        repo,
+        home,
+        get_config(),
+        config_repo_path(),
+        may_run=(lambda entry, command: False) if dry_run else ask_to_run,
+    )
     print_plan(plan)
     if dry_run:
         return 0
@@ -1200,12 +1257,16 @@ def _sync_dotfiles(
     here = read_machine(repo, sorted(merged), home, set(merged), []).files
     record = {}
     previous = repo.synced_tree()
-    for path in merged:
+    for path in merged.keys() | plan.left_alone:
         now = here.get(path)
-        if now and now in (merged[path], plan.installed.get(path)):
+        if (
+            path not in plan.left_alone
+            and now
+            and now in (merged[path], plan.installed.get(path))
+        ):
             record[path] = now
         elif path in previous:
-            # Unreadable, or edited during the sync, so its changes aren't merged yet.
+            # Left alone, or edited during the sync, so its changes aren't merged yet.
             record[path] = previous[path]
     record_sync(repo, record)
 

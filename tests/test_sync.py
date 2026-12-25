@@ -465,3 +465,61 @@ def test_pulls_and_pushes(env, answers, tmp_path):
     merged = "from this one\n" + LINES + "from the other computer\n"
     assert env.installed(".a") == merged
     assert env.git("rev-parse", "origin/main") == env.git("rev-parse", "HEAD")
+
+
+def new_condition(env, command, key="backup_condition"):
+    """The repo gets a new condition for .a, and both sides change the file."""
+    files = {CONFIG: config_text([".a", ".b"]), ".a": "1\n", ".b": "1\n"}
+    env.commit(files)
+    env.install(files)
+    env.record()
+    env.commit(
+        {
+            CONFIG: config_text({".a": {key: command}, ".b": {}}),
+            ".a": "repo\n",
+            ".b": "2\n",
+        }
+    )
+    env.install({".a": "machine\n"})
+
+
+@pytest.mark.parametrize("key", ["backup_condition", "reinstall_condition"])
+def test_dry_run_does_not_run_new_conditions(env, answers, tmp_path, capsys, key):
+    new_condition(env, f"touch {tmp_path}/ran", key)
+    assert env.sync(dry_run=True) == 0
+    assert not (tmp_path / "ran").exists()
+    assert "Not checked, so left alone: .a" in capsys.readouterr().out
+
+
+def test_declined_condition_leaves_the_file_alone(env, answers, tmp_path):
+    new_condition(env, f"touch {tmp_path}/ran")
+    answers.update(yes_no=[False], choose=["apply"])
+    assert env.sync() == 0
+    assert not (tmp_path / "ran").exists()
+    assert env.installed(".a") == "machine\n"
+    assert env.committed(".a") == "repo\n"
+    assert env.installed(".b") == "2\n"
+    # The changes on this machine aren't merged yet, so they must not be lost next time.
+    assert env.kinds() == {".a": CONFLICT}
+
+
+def test_approved_condition_runs(env, answers, tmp_path):
+    new_condition(env, f"touch {tmp_path}/ran")
+    answers.update(yes_no=[True], choose=["machine", "apply"])
+    assert env.sync() == 0
+    assert (tmp_path / "ran").exists()
+    assert env.committed(".a") == "machine\n"
+
+
+def test_conditions_of_this_machine_run_without_asking(env, answers, tmp_path, capsys):
+    config = config_text({".a": {"backup_condition": f"touch {tmp_path}/ran"}})
+    files = {CONFIG: config, ".a": "1\n"}
+    env.commit(files)
+    env.install(files)
+    assert env.sync(dry_run=True) == 0
+    assert (tmp_path / "ran").exists()
+    assert "Not checked" not in capsys.readouterr().out
+
+
+def test_control_characters_cannot_hide_a_command():
+    assert sync.printable("evil\r\x1b[2Ktrue") == "evil\\r\\x1b[2Ktrue"
