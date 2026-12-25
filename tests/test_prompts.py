@@ -52,11 +52,6 @@ def test_path_update_moves_repo_and_retries_on_a_file(sandbox, answer):
     assert (dest / ".gitignore").read_text() == "ignored"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: '~' in the current backup path (the default config) isn't "
-    "expanded, so the git repo is left behind",
-)
 def test_path_update_moves_repo_from_home_relative_path(sandbox, answer):
     git.Repo.init(sandbox.home / "shallow-backup")
     sandbox.write_config(backup_path="~/shallow-backup")
@@ -88,9 +83,6 @@ def test_add_dot_retries_on_bad_paths(sandbox, answer, capsys):
     assert "Not a dotfile" in output
 
 
-@pytest.mark.xfail(
-    strict=True, reason="BUG: adding a dotfile or dotfolder from the menu crashes"
-)
 @pytest.mark.parametrize("is_folder", [False, True])
 def test_add_dot(sandbox, answer, is_folder):
     dot = sandbox.home / ".mydot"
@@ -103,9 +95,15 @@ def test_add_dot(sandbox, answer, is_folder):
     assert sandbox.read_config()["dotfiles"] == {".mydot": {}}
 
 
-@pytest.mark.xfail(
-    strict=True, reason="BUG: adding a config from the menu asks for a path forever"
-)
+def test_adding_a_dot_twice_keeps_its_conditions(sandbox, answer):
+    (sandbox.home / ".mydot").write_text("")
+    dotfiles = {".mydot": {"backup_condition": "true"}}
+    sandbox.write_config(dotfiles=dotfiles)
+    answer(" Dots", inputs=["~/.mydot"])
+    add_to_config_prompt()
+    assert sandbox.read_config()["dotfiles"] == dotfiles
+
+
 def test_add_config(sandbox, answer):
     settings = sandbox.home / "settings"
     settings.write_text("")
@@ -114,11 +112,6 @@ def test_add_config(sandbox, answer):
     assert sandbox.read_config()["config_mapping"] == {str(settings): "app"}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: removing a path turns the section into a list, which breaks "
-    "every later backup",
-)
 @pytest.mark.parametrize(
     ("menu", "section"), [(" Dotfiles", "dotfiles"), (" Configs", "config_mapping")]
 )

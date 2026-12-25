@@ -146,7 +146,7 @@ def add_dot_path_to_config(backup_config: dict, file_path: str) -> dict:
     else:
         stripped_home_path = strip_home(abs_path)
         print_path_blue("Added:", stripped_home_path)
-        backup_config["dotfiles"][stripped_home_path] = {}
+        backup_config["dotfiles"].setdefault(stripped_home_path, {})
     return backup_config
 
 

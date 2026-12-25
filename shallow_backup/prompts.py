@@ -28,7 +28,7 @@ def path_update_prompt(config):
 
             print_path_blue("\nUpdating shallow-backup path to:", abs_path)
             mkdir_warn_overwrite(abs_path)
-            move_git_repo(current_path, abs_path)
+            move_git_repo(expand_to_abs_path(current_path), abs_path)
             config["backup_path"] = abs_path
             write_config(config)
             return
@@ -83,28 +83,17 @@ def add_to_config_prompt():
             print_red_bold("ERR: {} doesn't exist.".format(expanded_path))
             continue
 
-        config_key = None
         if section == "dots":
             # Make sure it's actually a dotfile
             if split_path[-1][0] != ".":
                 print_red_bold("ERR: Not a dotfile.")
                 continue
 
-            # Determine if adding to dotfiles or dotfolders
-            if not os.path.isdir(expanded_path):
-                config_key = "dotfiles"
-                print_blue_bold("Adding {} to dotfile backup.".format(expanded_path))
-            else:
-                config_key = "dotfolders"
-                print_blue_bold("Adding {} to dotfolder backup.".format(expanded_path))
-
-            # Add path to config ensuring no duplicates.
-            updated_config_key = set(config[config_key] + [path])
-            config[config_key] = list(updated_config_key)
+            config = add_dot_path_to_config(config, expanded_path)
             write_config(config)
             break
 
-        elif section == "config":
+        elif section == "configs":
             # Prompt for folder name
             print_green_bold("Enter a name for this config:")
             dir_name = input()
@@ -134,7 +123,7 @@ def remove_from_config_prompt():
             + Style.BRIGHT
             + "Which section would you like to remove a path from?"
             + Fore.BLUE,
-            choices=[" Dotfiles", " Dotfolders", " Configs"],
+            choices=[" Dotfiles", " Configs"],
         )
     ]
 
@@ -142,22 +131,16 @@ def remove_from_config_prompt():
     section = inquirer.prompt(section_prompt).get("choice").strip().lower()
     if section == "configs":
         section = "config_mapping"
-    paths = config[section]
-    # Get only backup paths, not dest paths if it's a dictionary.
-    if isinstance(paths, dict):
-        paths = list(paths.keys())
-
     path_prompt = [
         inquirer.List(
             "choice",
             message=Fore.GREEN + Style.BRIGHT + "Select a path to remove." + Fore.BLUE,
-            choices=paths,
+            choices=list(config[section]),
         )
     ]
     path_to_remove = inquirer.prompt(path_prompt).get("choice")
     print_blue_bold("Removing {} from backup...".format(path_to_remove))
-    paths.remove(path_to_remove)
-    config[section] = paths
+    del config[section][path_to_remove]
     write_config(config)
 
 

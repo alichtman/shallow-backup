@@ -121,12 +121,12 @@ def reinstall_fonts_sb(fonts_path: str, dry_run: bool = False, verbose: bool = F
     # Copy every file in fonts_path to ~/Library/Fonts
     for font in get_abs_path_subfiles(fonts_path):
         fonts_dir = get_fonts_dir()
-        dest_path = quote(os.path.join(fonts_dir, font.split("/")[-1]))
+        dest_path = os.path.join(fonts_dir, font.split("/")[-1])
         if verbose:
             print_dry_run_copy_info(font, dest_path)
             if dry_run:
                 continue
-        copyfile(quote(font), quote(dest_path))
+        copyfile(font, dest_path)
     print_section_header("FONT REINSTALLATION COMPLETED", Fore.BLUE)
 
 
@@ -139,8 +139,7 @@ def reinstall_configs_sb(
 
     config = get_config()
     for dest_path, backup_loc in config["config_mapping"].items():
-        dest_path = quote(dest_path)
-        source_path = quote(os.path.join(configs_path, backup_loc))
+        source_path = os.path.join(configs_path, backup_loc)
 
         if verbose:
             print_dry_run_copy_info(source_path, dest_path)
@@ -148,8 +147,9 @@ def reinstall_configs_sb(
                 continue
 
         if os.path.isdir(source_path):
-            copytree(source_path, dest_path)
+            copytree(source_path, dest_path, dirs_exist_ok=True)
         elif os.path.isfile(source_path):
+            safe_mkdir(os.path.dirname(dest_path))
             copyfile(source_path, dest_path)
 
     print_section_header("CONFIG REINSTALLATION COMPLETED", Fore.BLUE)
@@ -195,21 +195,22 @@ def reinstall_packages_sb(
     # TODO: Multithreading for reinstallation.
     # Construct reinstallation commands and execute them
     for pm in package_mgrs:
+        package_list = quote(f"{packages_path}/{pm}_list.txt")
         if pm == "brew":
             print_pkg_mgr_reinstall(pm)
-            cmd = f"brew bundle install --file {packages_path}/brew_list.txt"
+            cmd = f"brew bundle install --file {package_list}"
             run_cmd_if_no_dry_run(cmd, dry_run)
         elif pm == "npm":
             print_pkg_mgr_reinstall(pm)
-            cmd = f"cat {packages_path}/npm_list.txt | xargs npm install -g"
+            cmd = f"cat {package_list} | xargs npm install -g"
             run_cmd_if_no_dry_run(cmd, dry_run)
         elif pm == "pip":
             print_pkg_mgr_reinstall(pm)
-            cmd = f"pip install -r {packages_path}/pip_list.txt"
+            cmd = f"pip install -r {package_list}"
             run_cmd_if_no_dry_run(cmd, dry_run)
         elif pm == "pip3":
             print_pkg_mgr_reinstall(pm)
-            cmd = f"pip3 install -r {packages_path}/pip3_list.txt"
+            cmd = f"pip3 install -r {package_list}"
             run_cmd_if_no_dry_run(cmd, dry_run)
         elif pm == "vscode":
             print_pkg_mgr_reinstall(pm)
@@ -221,11 +222,11 @@ def reinstall_packages_sb(
             print_red_bold("WARNING: Macports reinstallation is not supported.")
         elif pm == "gem":
             print_pkg_mgr_reinstall(pm)
-            cmd = f"cat {packages_path}/gem_list.txt | xargs -L 1 gem install"
+            cmd = f"cat {package_list} | xargs -L 1 gem install"
             run_cmd_if_no_dry_run(cmd, dry_run)
         elif pm == "cargo":
             print_pkg_mgr_reinstall(pm)
-            cmd = f"cat {packages_path}/cargo_list.txt | xargs -L 1 cargo install"
+            cmd = f"cat {package_list} | xargs -L 1 cargo install"
             run_cmd_if_no_dry_run(cmd, dry_run)
 
     print_section_header("PACKAGE REINSTALLATION COMPLETED", Fore.BLUE)

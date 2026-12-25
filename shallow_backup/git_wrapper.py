@@ -215,7 +215,7 @@ def git_add_all_commit_push(repo: git.Repo, dry_run: bool = False):
     :param str message: The commit message
     """
     install_trufflehog_git_hook(repo)
-    if repo.is_dirty():
+    if repo.is_dirty(untracked_files=True):
         git_add_all_and_print_status(repo)
         if not prompt_yes_no(
             "Make a commit (with a trufflehog pre-commit hook)? Ctrl-C to exit",

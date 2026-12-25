@@ -115,9 +115,6 @@ def test_reinstall_flags(sandbox, mocks, flag, function, folder):
     assert called(mocks) == [function]
 
 
-@pytest.mark.xfail(
-    strict=True, reason="BUG: --reinstall-all shows the menu instead of reinstalling"
-)
 def test_reinstall_all_flag(mocks, answer):
     answer()
     run("--reinstall-all")

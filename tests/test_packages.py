@@ -1,4 +1,5 @@
 import json
+import shlex
 
 import pytest
 
@@ -57,12 +58,10 @@ def test_backup_survives_missing_package_managers(
     assert list(packages.iterdir()) == []
 
 
-@pytest.mark.xfail(
-    strict=True, reason="BUG: crashes when npm reports no global packages"
-)
 def test_backup_with_no_global_npm_packages(sandbox, packages):
     sandbox.stub("npm", json.dumps({"name": "lib"}))
     backup_packages(str(packages), skip=True)
+    assert not (packages / "npm_list.txt").exists()
 
 
 def test_backup_dry_run_runs_nothing(sandbox, packages, capsys):
@@ -122,3 +121,21 @@ def test_reinstall_exits_without_a_backup(packages):
     with pytest.raises(SystemExit) as error:
         reinstall_packages_sb(str(packages))
     assert error.value.code == 1
+
+
+def test_commands_quote_paths_with_spaces(sandbox, saved_packages, monkeypatch):
+    path = saved_packages.rename(sandbox.backup / "my packages")
+    arguments = []
+
+    def record(command):
+        arguments.extend(shlex.split(command))
+
+    monkeypatch.setattr("shallow_backup.reinstall.run_cmd", record)
+    reinstall_packages_sb(str(path))
+    for manager in ("brew", "gem", "cargo", "pip", "pip3", "npm"):
+        assert f"{path}/{manager}_list.txt" in arguments
+
+    arguments.clear()
+    monkeypatch.setattr("shallow_backup.backup.run_cmd", record)
+    backup_packages(str(path), skip=True)
+    assert f"{path}/brew_list.txt" in arguments

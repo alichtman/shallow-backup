@@ -32,9 +32,6 @@ def test_absolute_path_round_trip(sandbox, dots):
     assert source.read_text() == "original"
 
 
-@pytest.mark.xfail(
-    strict=True, reason="BUG: dotfiles with spaces in their paths are not backed up"
-)
 def test_backup_path_with_spaces(sandbox, dots):
     (sandbox.home / ".my config").write_text("data")
     sandbox.write_config(dotfiles={".my config": {}})

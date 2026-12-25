@@ -1,8 +1,8 @@
 import os
 import json
-from shlex import quote
 from colorama import Fore
 import multiprocessing as mp
+from shlex import quote
 from pathlib import Path
 from shutil import copyfile
 from .utils import *
@@ -49,18 +49,14 @@ def backup_dotfiles(
         # If a file path in the config starts with /, it's a full path like /etc/ssh/
         if dotfile_path_from_config.startswith("/"):
             installed_dotfile_path = dotfile_path_from_config
-            installed_dotfile_path = quote(":" + installed_dotfile_path[1:])
-            backup_dotfile_path = quote(
-                os.path.join(backup_dest_path, installed_dotfile_path)
-            )
+            installed_dotfile_path = ":" + installed_dotfile_path[1:]
+            backup_dotfile_path = os.path.join(backup_dest_path, installed_dotfile_path)
             dot_path_pairs.append((dotfile_path_from_config, backup_dotfile_path))
 
         else:  # Dotfile living in $HOME
-            installed_dotfile_path = quote(
-                os.path.join(home_path, dotfile_path_from_config)
-            )
-            backup_dotfile_path = quote(
-                os.path.join(backup_dest_path, dotfile_path_from_config)
+            installed_dotfile_path = os.path.join(home_path, dotfile_path_from_config)
+            backup_dotfile_path = os.path.join(
+                backup_dest_path, dotfile_path_from_config
             )
             dot_path_pairs.append((installed_dotfile_path, backup_dotfile_path))
 
@@ -144,13 +140,12 @@ def backup_configs(
             if dry_run:
                 continue
 
-        quoted_dest = quote(dest)
         if os.path.isdir(config_path):
-            copytree(config_path, quoted_dest, symlinks=True)
+            copytree(config_path, dest, symlinks=True)
         elif os.path.isfile(config_path):
             parent_dir = Path(dest).parent
             safe_mkdir(parent_dir)
-            copyfile(config_path, quoted_dest)
+            copyfile(config_path, dest)
 
 
 def backup_packages(
@@ -174,8 +169,8 @@ def backup_packages(
 
     # brew
     print_pkg_mgr_backup("brew")
-    command = f"brew bundle dump --file {backup_path}/brew_list.txt"
     dest = f"{backup_path}/brew_list.txt"
+    command = f"brew bundle dump --file {quote(dest)}"
     if not dry_run:
         if not run_cmd(command):
             print_yellow("brew package manager not found.")
@@ -217,7 +212,7 @@ def backup_packages(
     if npm_backup_cmd_success:
         npm_dest_file = f"{backup_path}/npm_list.txt"
         with open(temp_file_path, "r") as temp_file:
-            npm_packages = json.load(temp_file).get("dependencies").keys()
+            npm_packages = json.load(temp_file).get("dependencies", {}).keys()
             if len(npm_packages) >= 1:
                 with open(npm_dest_file, "w") as dest:
                     [dest.write(f"{package}\n") for package in npm_packages]
@@ -254,7 +249,7 @@ def backup_fonts(
     fonts_path = get_fonts_dir()
     if os.path.isdir(fonts_path):
         fonts = [
-            quote(os.path.join(fonts_path, font))
+            os.path.join(fonts_path, font)
             for font in os.listdir(fonts_path)
             if font.endswith(".otf") or font.endswith(".ttf")
         ]

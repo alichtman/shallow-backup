@@ -1,3 +1,5 @@
+import shutil
+
 import pytest
 
 from shallow_backup.backup import backup_configs, backup_fonts
@@ -62,19 +64,13 @@ def test_reinstall_configs_dry_run(configs, saved_configs):
     assert (configs / "settings.json").read_text() == "settings"
 
 
-@pytest.mark.xfail(
-    strict=True, reason="BUG: copytree refuses to write to a folder that exists"
-)
-def test_reinstall_configs_over_existing_folder(configs, saved_configs):
+def test_reinstall_configs_merges_into_existing_folder(configs, saved_configs):
+    (configs / "folder/local-only").write_text("keep me")
     reinstall_configs_sb(str(saved_configs))
+    assert (configs / "folder/local-only").read_text() == "keep me"
     assert (configs / "folder/snippet").read_text() == "saved snippet"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: shell-quoted paths are passed to Python file functions. This "
-    "breaks every macOS config in '~/Library/Application Support'",
-)
 def test_reinstall_configs_to_path_with_spaces(sandbox):
     support = sandbox.home / "Application Support"
     support.mkdir()
@@ -85,6 +81,12 @@ def test_reinstall_configs_to_path_with_spaces(sandbox):
 
     reinstall_configs_sb(str(saved))
     assert (support / "settings.json").read_text() == "saved"
+
+
+def test_reinstall_config_creates_missing_parent_folder(configs, saved_configs):
+    shutil.rmtree(configs)
+    reinstall_configs_sb(str(saved_configs))
+    assert (configs / "settings.json").read_text() == "saved settings"
 
 
 @pytest.fixture
@@ -122,9 +124,6 @@ def test_backup_fonts_without_a_fonts_dir(sandbox, fonts_dir, capsys):
     assert "No fonts directory found" in capsys.readouterr().out
 
 
-@pytest.mark.xfail(
-    strict=True, reason="BUG: fonts with spaces in their names are silently skipped"
-)
 def test_backup_fonts_with_spaces(sandbox, fonts_dir):
     (fonts_dir / "Fira Code.ttf").write_text("font")
     dest = sandbox.backup / "fonts"
@@ -144,9 +143,6 @@ def test_reinstall_fonts(sandbox, fonts_dir):
     assert (fonts_dir / "a.ttf").read_text() == "font"
 
 
-@pytest.mark.xfail(
-    strict=True, reason="BUG: fonts with spaces in their names crash the reinstall"
-)
 def test_reinstall_fonts_with_spaces(sandbox, fonts_dir):
     saved = sandbox.backup / "fonts"
     saved.mkdir()
