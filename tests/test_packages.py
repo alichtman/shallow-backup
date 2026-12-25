@@ -1,7 +1,9 @@
 import json
 import shlex
+import threading
 
 import pytest
+from colorama import Fore
 
 from shallow_backup.backup import backup_packages
 from shallow_backup.reinstall import reinstall_packages_sb
@@ -43,6 +45,24 @@ def test_backup_writes_package_lists(sandbox, packages):
     assert contents("macports") == "git @2.0\n"
     assert f"brew bundle dump --file {packages}/brew_list.txt" in sandbox.calls()
     assert not (packages / "npm_temp_list.json").exists()
+
+
+def test_backup_runs_package_managers_in_parallel(packages, monkeypatch, capsys):
+    """Each command waits for all the others to start, so running serially would fail."""
+    barrier = threading.Barrier(9, timeout=5)
+
+    def wait_for_the_others(_):
+        barrier.wait()
+
+    monkeypatch.setattr("shallow_backup.backup.run_cmd", wait_for_the_others)
+
+    backup_packages(str(packages), skip=True)
+
+    # Output stays in a fixed order, whichever command finishes first
+    output = capsys.readouterr().out
+    names = ["brew", "gem", "cargo", "pip", "pip3", "npm", "VSCode", "macports"]
+    positions = [output.index(f"{Fore.YELLOW}{name}{Fore.BLUE}") for name in names]
+    assert positions == sorted(positions)
 
 
 def test_backup_survives_missing_package_managers(

@@ -148,86 +148,71 @@ def backup_packages(
     Creates `packages` directory and places install list text files there.
     """
 
-    def run_cmd_if_no_dry_run(command, dest, dry_run) -> int:
-        if verbose:
-            print_dry_run_copy_info(f"$ {command}", dest)
-        if dry_run:
-            # Return -1 for any processes depending on chained successful commands (npm)
-            return -1
-        return run_cmd_write_stdout(command, dest)
-
     print_section_header("PACKAGES", Fore.BLUE)
     if not dry_run:
         overwrite_dir_prompt_if_needed(backup_path, skip)
 
-    # brew
-    print_pkg_mgr_backup("brew")
-    dest = f"{backup_path}/brew_list.txt"
-    command = f"brew bundle dump --file {quote(dest)}"
-    if not dry_run and not run_cmd(command):
-        print_yellow("brew package manager not found.")
+    brew_dest = f"{backup_path}/brew_list.txt"
+    npm_temp_dest = f"{backup_path}/npm_temp_list.json"
+    # Format: [(name, command, file to write the command's stdout to), ...]
+    commands = [
+        # brew writes the file itself
+        ("brew", f"brew bundle dump --file {quote(brew_dest)}", None),
+        (
+            "gem",
+            r"gem list | tail -n+1 | sed -E 's/\((default: )?(.*)\)/--version \2/'",
+            f"{backup_path}/gem_list.txt",
+        ),
+        (
+            "cargo",
+            r"cargo install --list | grep '^\w.*:$' | sed -E 's/ v(.*):$/ --version \1/'",
+            f"{backup_path}/cargo_list.txt",
+        ),
+        ("pip", "pip list --format=freeze", f"{backup_path}/pip_list.txt"),
+        ("pip3", "pip3 list --format=freeze", f"{backup_path}/pip3_list.txt"),
+        ("npm", "npm ls --global --json=true --depth=0", npm_temp_dest),
+        (
+            "VSCode",
+            "code --list-extensions --show-versions",
+            f"{backup_path}/vscode_list.txt",
+        ),
+        ("macports", "port installed requested", f"{backup_path}/macports_list.txt"),
+        (
+            "System Applications",
+            f"ls {get_applications_dir()}",
+            f"{backup_path}/system_apps_list.txt",
+        ),
+    ]
 
-    # ruby
-    print_pkg_mgr_backup("gem")
-    command = r"gem list | tail -n+1 | sed -E 's/\((default: )?(.*)\)/--version \2/'"
-    dest = f"{backup_path}/gem_list.txt"
-    run_cmd_if_no_dry_run(command, dest, dry_run)
+    if dry_run:
+        for name, command, dest in commands:
+            print_pkg_mgr_backup(name)
+            if verbose and dest:
+                print_dry_run_copy_info(f"$ {command}", dest)
+        return
 
-    # cargo
-    print_pkg_mgr_backup("cargo")
-    command = (
-        r"cargo install --list | grep '^\w.*:$' | sed -E 's/ v(.*):$/ --version \1/'"
-    )
-    dest = f"{backup_path}/cargo_list.txt"
-    run_cmd_if_no_dry_run(command, dest, dry_run)
+    # Run every command at once, but report on them in order. The commands spend their
+    # time in other processes, so each one gets a thread.
+    with ThreadPoolExecutor(max_workers=len(commands)) as executor:
+        processes = executor.map(run_cmd, [command for _, command, _ in commands])
+        for name, command, dest in commands:
+            print_pkg_mgr_backup(name)
+            if verbose and dest:
+                print_dry_run_copy_info(f"$ {command}", dest)
+            process = next(processes)
+            if dest:
+                write_cmd_stdout(process, command, dest)
+            elif not process:
+                print_yellow("brew package manager not found.")
 
-    # pip
-    print_pkg_mgr_backup("pip")
-    command = "pip list --format=freeze"
-    dest = f"{backup_path}/pip_list.txt"
-    run_cmd_if_no_dry_run(command, dest, dry_run)
-
-    # pip3
-    print_pkg_mgr_backup("pip3")
-    command = "pip3 list --format=freeze"
-    dest = f"{backup_path}/pip3_list.txt"
-    run_cmd_if_no_dry_run(command, dest, dry_run)
-
-    # npm
-    print_pkg_mgr_backup("npm")
-    command = "npm ls --global --json=true --depth=0"
-    temp_file_path = f"{backup_path}/npm_temp_list.json"
-    # If command is successful, go to the next parsing step.
-    npm_backup_cmd_success = (
-        run_cmd_if_no_dry_run(command, temp_file_path, dry_run) == 0
-    )
-    if npm_backup_cmd_success:
-        npm_dest_file = f"{backup_path}/npm_list.txt"
-        with open(temp_file_path, "r") as temp_file:
+    # Convert npm's JSON to a list of package names
+    if os.path.exists(npm_temp_dest):
+        with open(npm_temp_dest, "r") as temp_file:
             npm_packages = json.load(temp_file).get("dependencies", {}).keys()
-            if len(npm_packages) >= 1:
-                with open(npm_dest_file, "w") as dest:
-                    [dest.write(f"{package}\n") for package in npm_packages]
-        os.remove(temp_file_path)
-
-    # vscode extensions
-    print_pkg_mgr_backup("VSCode")
-    command = "code --list-extensions --show-versions"
-    dest = f"{backup_path}/vscode_list.txt"
-    run_cmd_if_no_dry_run(command, dest, dry_run)
-
-    # macports
-    print_pkg_mgr_backup("macports")
-    command = "port installed requested"
-    dest = f"{backup_path}/macports_list.txt"
-    run_cmd_if_no_dry_run(command, dest, dry_run)
-
-    # system installs
-    print_pkg_mgr_backup("System Applications")
-    applications_path = get_applications_dir()
-    command = f"ls {applications_path}"
-    dest = f"{backup_path}/system_apps_list.txt"
-    run_cmd_if_no_dry_run(command, dest, dry_run)
+        if npm_packages:
+            with open(f"{backup_path}/npm_list.txt", "w") as npm_file:
+                npm_file.writelines(f"{package}\n" for package in npm_packages)
+        os.remove(npm_temp_dest)
 
 
 def backup_fonts(

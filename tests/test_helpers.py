@@ -87,11 +87,11 @@ def test_run_cmd():
     assert utils.run_cmd("definitely-not-a-command") is None
 
 
-def test_run_cmd_write_stdout(tmp_path):
+def test_write_cmd_stdout(tmp_path):
     output = tmp_path / "out"
-    assert utils.run_cmd_write_stdout("false", str(output)) == -1
+    assert utils.write_cmd_stdout(utils.run_cmd("false"), "false", str(output)) == -1
     assert not output.exists()
-    assert utils.run_cmd_write_stdout("echo hi", str(output)) == 0
+    assert utils.write_cmd_stdout(utils.run_cmd("echo hi"), "echo hi", str(output)) == 0
     assert output.read_text() == "hi\n"
 
 
