@@ -152,8 +152,7 @@ def confirm_destroy_backup(backup_home_path: str, dry_run: bool):
 
 
 def set_backup_path(backup_config: dict, new_path: str, dry_run: bool):
-    """Save a new backup path in the config. Exits if it's a file.
-    A dry run only changes backup_config, so that the rest of the run uses the path."""
+    """Save a new backup path in the config. Exits if it's a file."""
     abs_path = os.path.abspath(new_path)
 
     if not check_if_path_is_valid_dir(abs_path):
@@ -161,6 +160,7 @@ def set_backup_path(backup_config: dict, new_path: str, dry_run: bool):
 
     backup_config[ConfigKeys.BACKUP_PATH] = abs_path
     if dry_run:
+        # The rest of the run still uses the new path, from backup_config
         print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
         return
     print_path_blue(Messages.UPDATING_BACKUP_PATH, abs_path)
