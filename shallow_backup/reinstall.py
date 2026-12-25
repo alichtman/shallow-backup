@@ -148,6 +148,7 @@ def reinstall_configs_sb(
         if os.path.isdir(source_path):
             copytree(source_path, dest_path, dirs_exist_ok=True)
         elif os.path.isfile(source_path):
+            safe_mkdir(os.path.dirname(dest_path))
             copyfile(source_path, dest_path)
 
     print_section_header("CONFIG REINSTALLATION COMPLETED", Fore.BLUE)

@@ -1,3 +1,5 @@
+import shutil
+
 import pytest
 
 from shallow_backup.backup import backup_configs, backup_fonts
@@ -79,6 +81,12 @@ def test_reinstall_configs_to_path_with_spaces(sandbox):
 
     reinstall_configs_sb(str(saved))
     assert (support / "settings.json").read_text() == "saved"
+
+
+def test_reinstall_config_creates_missing_parent_folder(configs, saved_configs):
+    shutil.rmtree(configs)
+    reinstall_configs_sb(str(saved_configs))
+    assert (configs / "settings.json").read_text() == "saved settings"
 
 
 @pytest.fixture
