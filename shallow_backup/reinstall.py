@@ -54,11 +54,8 @@ def find_dotfiles_to_reinstall(dots_path: str) -> list[str]:
 
 
 def get_reinstall_dest(source: str, dots_path: str, home_path: str) -> str:
-    """
-    Get the path where a file from the backup should be installed.
-
-    The absolute file paths prepended with ':' are converted back to valid paths.
-    """
+    """Get the path where a file from the backup should be installed."""
+    # The absolute file paths prepended with ':' are converted back to valid paths
     abs_path_start = os.path.join(dots_path, ":")
     if source.startswith(abs_path_start):
         return "/" + source[len(abs_path_start) :]
@@ -213,12 +210,8 @@ def get_install_commands(pm: str, packages_path: str) -> list[str]:
 def run_install_commands(
     commands: list[tuple[str, str]],
 ) -> list[tuple[str, str, str]]:
-    """
-    Run these commands, one at a time.
-
-    :param commands: list of (package manager, command)
-    :return: (package manager, command, error output) for each failure
-    """
+    """Run (package manager, command) pairs, one at a time, and return the failures."""
+    # Format: [(package manager, command, error output), ...]
     failures = []
     missing = set()
     for pm, command in commands:
