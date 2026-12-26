@@ -136,16 +136,30 @@ def test_overwrite_prompt(tmp_path, answer):
 
 
 def test_copy_errors_are_reported(tmp_path, capsys):
-    utils.copyfile_with_exception_handler(str(tmp_path / "gone"), str(tmp_path / "x"))
+    assert not utils.copyfile_with_exception_handler(
+        str(tmp_path / "gone"), str(tmp_path / "x")
+    )
     assert "Error copying:" in capsys.readouterr().out
 
     source = tmp_path / "source"
     source.mkdir()
     (source / "broken-link").symlink_to(tmp_path / "gone")
     (source / "good").write_text("good")
-    utils.copy_dir_if_valid(str(source), str(tmp_path / "dest"))
-    assert "Error copying:" in capsys.readouterr().out
+    assert not utils.copy_dir_if_valid(str(source), str(tmp_path / "dest"))
+    output = capsys.readouterr().out
+    assert "Error copying:" in output
+    assert str(source / "broken-link") in output
     assert (tmp_path / "dest" / "good").exists()
+
+
+def test_copy_dir_skips_pipes(tmp_path, capsys):
+    source = tmp_path / "source"
+    source.mkdir()
+    os.mkfifo(source / "pipe")
+    (source / "good").write_text("good")
+    assert utils.copy_dir_if_valid(str(source), str(tmp_path / "dest"))
+    assert "Error copying:" not in capsys.readouterr().out
+    assert [path.name for path in (tmp_path / "dest").iterdir()] == ["good"]
 
 
 def test_path_helpers(sandbox, monkeypatch):

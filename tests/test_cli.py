@@ -5,6 +5,8 @@ import git
 import pytest
 from click.testing import CliRunner
 
+from shallow_backup import backup
+
 main = import_module("shallow_backup.__main__")
 
 # Everything that reads or writes user data, or talks to git.
@@ -311,3 +313,30 @@ def test_backup_dots_end_to_end(sandbox, answer):
     assert backed_up.read_text() == "tool"
     assert (sandbox.backup / ".git").is_dir()
     assert "pre-commit install" in sandbox.calls()
+
+
+@pytest.mark.parametrize(
+    ("args", "choice"),
+    [
+        (["--backup-dots"], None),
+        (["--backup-all"], None),
+        ([], " Back up dotfiles"),
+        ([], " Back up all"),
+    ],
+)
+def test_copy_error_stops_before_commit(
+    sandbox, mocks, answer, monkeypatch, args, choice
+):
+    """https://github.com/alichtman/shallow-backup/issues/347"""
+    monkeypatch.setattr(main, "backup_dotfiles", backup.backup_dotfiles)
+    monkeypatch.setattr(main, "backup_all", backup.backup_all)
+    (sandbox.home / ".zshrc").symlink_to(sandbox.home / "gone")
+    sandbox.write_config(dotfiles={".zshrc": {}}, config_mapping={})
+    answer(*[choice, " Yes"] if choice else [])
+
+    output = run(*args, exit_code=1)
+
+    assert "Nothing was committed" in output
+    assert "PACKAGES" not in output
+    assert "git_add_all_commit_push" not in called(mocks)
+    assert "handle_separate_git_dir_in_dotfiles" not in called(mocks)

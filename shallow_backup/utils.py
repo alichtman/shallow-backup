@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 from re import fullmatch
 from shlex import split
+from shutil import Error as CopytreeError
 from shutil import copyfile, copytree, rmtree
 
 from colorama import Fore
@@ -214,12 +215,19 @@ def get_abs_path_subfiles(directory: str) -> list:
     return file_paths
 
 
-def copyfile_with_exception_handler(src, dst):
+def print_copy_error(src: str, error) -> None:
+    print_path_red(Messages.COPY_ERROR, src)
+    print_red(Messages.COPY_ERROR_REASON.format(error=error))
+
+
+def copyfile_with_exception_handler(src, dst) -> bool:
+    """Copy a file. Reports an error and returns False if that fails."""
     try:
         copyfile(src, dst)
-    except OSError:
-        print_path_red(Messages.COPY_ERROR, src)
-        print_red(Messages.COPY_ERROR_HINT)
+    except OSError as e:
+        print_copy_error(src, e)
+        return False
+    return True
 
 
 def is_excluded_dir(path) -> bool:
@@ -227,23 +235,43 @@ def is_excluded_dir(path) -> bool:
     return Path(path).name in {".Trash", ".npm", ".cache", ".rvm"}
 
 
-def copy_dir_if_valid(source_dir, backup_path):
+def copy_dir_if_valid(source_dir, backup_path) -> bool:
     """
     Copy dir from source_dir to backup_path, unless source_dir is an excluded directory.
     If source_dir is a git repo, its .git isn't copied: git would only commit a reference to
-    the repo, without any of the files.
+    the repo, without any of the files. Sockets and pipes, like the ones ssh creates in
+    ~/.ssh, have no contents to copy, so they're skipped too.
+    Reports every file that can't be copied, and returns False if there are any.
     """
     if is_excluded_dir(source_dir):
-        return
+        return True
+
+    def ignore(folder, names):
+        paths = [Path(folder, name) for name in names]
+        return [
+            path.name
+            for path in paths
+            if (path.name == ".git" and folder == source_dir)
+            or path.is_socket()
+            or path.is_fifo()
+        ]
+
     try:
         copytree(
             source_dir,
             backup_path,
             symlinks=False,
-            ignore=lambda folder, _: [".git"] if folder == source_dir else [],
+            ignore=ignore,
         )
-    except OSError:
-        print_path_red(Messages.COPY_ERROR, source_dir)
+    except CopytreeError as e:
+        # copytree() copies everything it can, then raises all of the errors at once
+        for src, _, error in e.args[0]:
+            print_copy_error(src, error)
+        return False
+    except OSError as e:
+        print_copy_error(source_dir, e)
+        return False
+    return True
 
 
 def home_prefix(path):
