@@ -2,8 +2,8 @@
 Optional AI review of a dotfiles sync, using a coding tool that's already installed.
 
 The tool runs interactively in a private directory that contains only the files to review.
-It proposes file contents and explains them. It never sees the dotfiles repo, and sync.py
-does the commit, install and push after the user approves.
+It proposes file contents and explains them. It never sees the dotfiles repo, and
+sync/ does the commit, install and push after the user approves.
 """
 
 from __future__ import annotations

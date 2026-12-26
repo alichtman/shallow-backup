@@ -1,11 +1,15 @@
+import itertools
 import os
 import readline  # noqa: F401 - imported to support arrow key navigation during input
+import shlex
 import subprocess
 import sys
+import tempfile
 import traceback
 from difflib import unified_diff
 from pathlib import Path
 from shutil import move, which
+from typing import NamedTuple
 
 import git
 from colorama import Fore
@@ -25,6 +29,11 @@ from .printing import (
     prompt_yes_no,
 )
 from .utils import safe_mkdir
+
+# Refs that --sync-dots keeps in the dotfiles repo
+SYNCED_REF = "refs/shallow-backup/synced"
+PRE_SYNC_REF = "refs/shallow-backup/pre-sync"
+FAILED_MERGE_REF = "refs/shallow-backup/failed-merge"
 
 ###########
 # FUNCTIONS
@@ -270,3 +279,197 @@ def move_git_repo(source_path, dest_path):
         print_blue_bold(Messages.MOVING_GIT_REPO)
     except FileNotFoundError:
         pass
+
+
+class SyncError(Exception):
+    """The sync can't continue. Nothing has been changed when this is raised."""
+
+
+class File(NamedTuple):
+    """A version of a file, as git stores it."""
+
+    mode: str
+    oid: str
+
+
+Tree = dict[str, File]
+
+
+class DotfilesRepo:
+    """The git repo that tracks the dotfiles directory. It's either the dotfiles directory
+    itself or, without a separate dotfiles repo, the whole backup directory."""
+
+    def __init__(self, dotfiles_path: str):
+        dotfiles = Path(dotfiles_path)
+        if (dotfiles / ".git").exists():
+            self.root, self.prefix = dotfiles, ""
+        elif (dotfiles.parent / ".git").exists():
+            self.root, self.prefix = dotfiles.parent, dotfiles.name + "/"
+        else:
+            raise SyncError(Messages.SYNC_NOT_A_GIT_REPO.format(path=dotfiles_path))
+        if self.run("rev-parse", "--verify", "-q", "HEAD", ok=(0, 1)) == b"":
+            raise SyncError(Messages.SYNC_NO_COMMITS.format(repo=self.root))
+
+    def process(self, *args: str, stdin: bytes = b"", index: str | None = None):
+        env = dict(os.environ)
+        if index:
+            env["GIT_INDEX_FILE"] = index
+        return subprocess.run(
+            ["git", *args],
+            cwd=self.root,
+            input=stdin,
+            capture_output=True,
+            env=env,
+            check=False,
+        )
+
+    def run(self, *args: str, ok: tuple[int, ...] = (0,), **kwargs) -> bytes:
+        result = self.process(*args, **kwargs)
+        if result.returncode not in ok:
+            error = result.stderr.decode(errors="replace").strip()
+            raise SyncError(
+                Messages.SYNC_GIT_FAILED.format(
+                    command=shlex.join(args[:3]), error=error
+                )
+            )
+        return result.stdout
+
+    def text(self, *args: str, **kwargs) -> str:
+        return self.run(*args, **kwargs).decode().strip()
+
+    # Reading
+
+    def full_tree(self, treeish: str) -> Tree:
+        tree = {}
+        for line in self.run("ls-tree", "-r", "-z", treeish).split(b"\0"):
+            if line:
+                info, path = line.split(b"\t", 1)
+                mode, _, oid = info.decode().split()
+                tree[os.fsdecode(path)] = File(mode, oid)
+        return tree
+
+    def dotfiles_tree(self, treeish: str) -> Tree:
+        return {
+            path[len(self.prefix) :]: file
+            for path, file in self.full_tree(treeish).items()
+            if path.startswith(self.prefix)
+        }
+
+    def synced_tree(self) -> Tree:
+        if not self.text("rev-parse", "--verify", "-q", SYNCED_REF, ok=(0, 1)):
+            return {}
+        return self.full_tree(SYNCED_REF)
+
+    def read(self, file: File) -> bytes:
+        return self.run("cat-file", "blob", file.oid)
+
+    def history(self) -> dict[str, list[File]]:
+        """Every version of every dotfile in the history of HEAD, newest first."""
+        versions: dict[str, list[File]] = {}
+        log = self.run(
+            "-c",
+            "log.showRoot=true",
+            "log",
+            "-m",
+            "--raw",
+            "--no-abbrev",
+            "--no-renames",
+            "-z",
+            "--format=",
+            "HEAD",
+        )
+        fields = log.split(b"\0")
+        for info, path in itertools.pairwise(fields):
+            info = info.strip()
+            if not info.startswith(b":") or len(info.split()) != 5:
+                continue
+            name = os.fsdecode(path)
+            _, mode, _, oid, _ = info.decode().split()
+            if not name.startswith(self.prefix) or mode not in ("100644", "100755"):
+                continue
+            seen = versions.setdefault(name[len(self.prefix) :], [])
+            if File(mode, oid) not in seen:
+                seen.append(File(mode, oid))
+        return versions
+
+    def ignored(self, paths: list[str], extra_patterns: list[str]) -> set[str]:
+        """Which paths are ignored by the repo's .gitignore, or by extra_patterns, which
+        are relative to the dotfiles directory."""
+        # Without the ./, git reads the `:` in `:etc/zshenv` as pathspec magic.
+        prefix = "./" + self.prefix
+        stdin = b"\0".join(os.fsencode(prefix + path) for path in paths)
+        if not stdin:
+            return set()
+        patterns = []
+        for pattern in extra_patterns:
+            negate = "!" if pattern.startswith("!") else ""
+            body = pattern[len(negate) :]
+            # Patterns with a slash are anchored to the directory of the ignore file.
+            if "/" in body.rstrip("/"):
+                body = "/" + self.prefix + body.lstrip("/")
+            patterns.append(negate + body + "\n")
+        check = ["check-ignore", "--no-index", "-z", "--stdin"]
+        with tempfile.NamedTemporaryFile("w", suffix=".gitignore") as excludes:
+            excludes.writelines(patterns)
+            excludes.flush()
+            matches = self.run(*check, stdin=stdin, ok=(0, 1)) + self.run(
+                "-c",
+                f"core.excludesFile={excludes.name}",
+                *check,
+                stdin=stdin,
+                ok=(0, 1),
+            )
+        return {
+            os.fsdecode(path)[len(prefix) :] for path in matches.split(b"\0") if path
+        }
+
+    # Writing. None of these touch the working tree, the index or any branch.
+
+    def store(self, contents: bytes) -> str:
+        return self.text("hash-object", "-w", "--stdin", stdin=contents)
+
+    def hash_files(self, paths: list[str], store: bool) -> list[str]:
+        """The object IDs of files. Their contents are only saved in the repo if store is
+        True."""
+        stdin = b"\n".join(os.fsencode(path) for path in paths)
+        if not stdin:
+            return []
+        write = ["-w"] if store else []
+        return self.text(
+            "hash-object", *write, "--no-filters", "--stdin-paths", stdin=stdin
+        ).split("\n")
+
+    def write_tree(self, tree: Tree) -> str:
+        lines = [
+            f"{file.mode} {file.oid}\t".encode() + os.fsencode(path) + b"\0"
+            for path, file in sorted(tree.items())
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            index = os.path.join(tmp, "index")
+            self.run(
+                "update-index", "-z", "--index-info", stdin=b"".join(lines), index=index
+            )
+            return self.text("write-tree", index=index)
+
+    def save_ref(self, ref: str, tree_oid: str, message: str) -> None:
+        identity = ["-c", "user.name=shallow-backup", "-c", "user.email=<>"]
+        commit = self.text(*identity, "commit-tree", tree_oid, "-m", message)
+        self.run("update-ref", ref, commit)
+
+    def tree_with_dotfiles(self, managed: set[str], merged: Tree) -> str:
+        """HEAD's tree with the managed dotfiles replaced by the merged ones."""
+        tree = {
+            path: file
+            for path, file in self.full_tree("HEAD").items()
+            if not (
+                path.startswith(self.prefix) and path[len(self.prefix) :] in managed
+            )
+        }
+        tree.update({self.prefix + path: file for path, file in merged.items()})
+        for path in tree:
+            for parent in Path(path).parents:
+                if str(parent) in tree:
+                    raise SyncError(
+                        Messages.SYNC_FILE_AND_DIRECTORY.format(path=parent)
+                    )
+        return self.write_tree(tree)

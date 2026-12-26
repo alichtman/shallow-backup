@@ -25,8 +25,10 @@ from .utils import (
     expand_to_abs_path,
     find_path_for_permission_error_reporting,
     get_abs_path_subfiles,
+    installed_path,
     run_cmd,
     safe_mkdir,
+    to_repo_path,
 )
 
 
@@ -43,25 +45,14 @@ def find_dotfiles_to_reinstall(dots_path: str) -> list[str]:
         if not condition_success:
             continue
 
-        if dotfile_path_from_config.startswith("/"):
-            dotfile_path_from_config = ":" + dotfile_path_from_config[1:]
-
-        real_path_dotfile = os.path.join(dots_path, dotfile_path_from_config)
+        real_path_dotfile = os.path.join(
+            dots_path, to_repo_path(dotfile_path_from_config)
+        )
         if os.path.isfile(real_path_dotfile):
             dotfiles_to_reinstall.append(real_path_dotfile)
         else:
             dotfiles_to_reinstall.extend(get_abs_path_subfiles(real_path_dotfile))
     return dotfiles_to_reinstall
-
-
-def get_reinstall_dest(source: str, dots_path: str, home_path: str) -> str:
-    """Get the path where a file from the backup should be installed."""
-    # The absolute file paths prepended with ':' are converted back to valid paths
-    abs_path_start = os.path.join(dots_path, ":")
-    if source.startswith(abs_path_start):
-        return "/" + source[len(abs_path_start) :]
-    # Otherwise, it should go in a path relative to the home path
-    return source.replace(dots_path, home_path + "/")
 
 
 def reinstall_dotfiles(
@@ -82,7 +73,10 @@ def reinstall_dotfiles(
 
     # Format: [(source, dest), ... ]
     full_path_dotfiles_to_reinstall = [
-        (Path(source), Path(get_reinstall_dest(source, dots_path, home_path)))
+        (
+            Path(source),
+            Path(installed_path(os.path.relpath(source, dots_path), home_path)),
+        )
         for source in find_dotfiles_to_reinstall(dots_path)
     ]
 

@@ -5,8 +5,9 @@ import stat
 
 import pytest
 
-from shallow_backup import ai, sync
+from shallow_backup import ai
 from shallow_backup.config import add_config_value
+from shallow_backup.sync import ai_review, command
 
 from .test_sync import CONFIG, LINES, answers, config_text, env, write  # noqa: F401
 
@@ -128,7 +129,7 @@ def test_declining_to_start_the_tool(env, answers, claude):  # noqa: F811
 
 def test_tool_that_is_not_installed(env, answers, monkeypatch, capsys):  # noqa: F811
     conflicted(env, "codex")
-    monkeypatch.setattr(sync.shutil, "which", lambda name: None)
+    monkeypatch.setattr(ai_review.shutil, "which", lambda name: None)
     answers["choose"] = ["repo", "apply"]
     assert env.sync() == 0
     assert "Codex isn't installed here" in capsys.readouterr().out
@@ -258,7 +259,7 @@ def test_saves_the_tool_if_the_config_is_not_synced(env, answers, monkeypatch): 
     env.install({".a": "1\n", CONFIG: json.dumps(config)})
     env.record()
     saved = []
-    monkeypatch.setattr(sync, "write_config", saved.append)
+    monkeypatch.setattr(command, "write_config", saved.append)
     answers["choose"] = [False]
     assert env.sync() == 0
     assert saved == [{**config, "ai_tool": False}]

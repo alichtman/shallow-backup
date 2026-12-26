@@ -368,6 +368,23 @@ def strip_home(full_path):
         return full_path
 
 
+def to_repo_path(config_path: str) -> str:
+    """
+    Where a dotfile is stored, relative to the dotfiles directory.
+    `/etc/zshenv` -> `:etc/zshenv`. Paths relative to $HOME stay as they are.
+    """
+    if config_path.startswith("/"):
+        return ":" + config_path[1:].rstrip("/")
+    return config_path.rstrip("/")
+
+
+def installed_path(repo_path: str, home: str) -> str:
+    """Where a stored dotfile is installed. The reverse of to_repo_path()."""
+    if repo_path.startswith(":"):
+        return "/" + repo_path[1:]
+    return os.path.join(home, repo_path)
+
+
 def find_path_for_permission_error_reporting(path_maybe_containing_git_dir: str):
     """Given a path containing a git directory, return the path to the git dir.
      This will be used to create a set of git dirs we ran into errors while reinstalling.

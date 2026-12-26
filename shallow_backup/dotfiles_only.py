@@ -16,6 +16,7 @@ from colorama import Fore
 from .backup import backup_dotfiles
 from .config import (
     ConfigKeys,
+    config_repo_path,
     edit_config,
     get_backup_path,
     get_config,
@@ -49,13 +50,10 @@ from .prompts import (
 )
 from .reinstall import reinstall_dotfiles
 from .sync import (
-    config_repo_path,
-    installed_path,
     last_synced_config,
     record_matching_files,
     record_repo_config,
     sync_dotfiles,
-    to_repo_path,
 )
 from .utils import (
     check_if_path_is_valid_dir,
@@ -63,7 +61,9 @@ from .utils import (
     expand_to_abs_path,
     find_local_repo,
     get_abs_path_subfiles,
+    installed_path,
     safe_mkdir,
+    to_repo_path,
 )
 
 

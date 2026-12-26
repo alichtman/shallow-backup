@@ -50,9 +50,17 @@ shallow_backup/
 ├── reinstall.py       # reinstall_dotfiles(), reinstall_configs(), reinstall_packages(), reinstall_fonts()
 ├── config.py          # JSON config file (load, write, defaults), ConfigKeys
 ├── dotfiles_only.py   # Dotfiles-only mode (dotfiles_path in the config): no parent backup directory
-├── sync.py            # --sync-dots: three-way merge of installed dotfiles and the repo
+├── sync/              # --sync-dots: three-way merge of installed dotfiles and the repo
+│   ├── command.py     # sync_dotfiles(): runs the steps in order
+│   ├── machine.py     # Reads the installed dotfiles
+│   ├── merge.py       # Three-way merge of one file
+│   ├── plan.py        # make_plan(): what a sync would do
+│   ├── prompts.py     # Shows the plan, asks the user to choose and resolve conflicts
+│   ├── ai_review.py   # Lets the tools in ai.py review the plan
+│   ├── apply.py       # Commits the result and installs it
+│   └── record.py      # The last synced version of each file
 ├── ai.py              # Optional AI review for --sync-dots (claude, codex, muse)
-├── git_wrapper.py     # Git init, commit, push, trufflehog hook installation
+├── git_wrapper.py     # Git init, commit, push, trufflehog hook installation, DotfilesRepo (git objects and refs for sync)
 ├── utils.py           # Shell commands, file ops, path helpers, condition evaluation
 ├── prompts.py         # Interactive menus (inquirer-based)
 ├── printing.py        # Colored terminal output helpers
@@ -70,7 +78,7 @@ shallow_backup/
 
 **Dotfile backup** copies files in parallel with a thread pool. Supports conditional backup/reinstall via bash expressions in config (`backup_condition` / `reinstall_condition`).
 
-**Multi-system sync** (`sync.py`, README → "Synchronize dotfiles on multiple computers"): `--sync-dots` does a per-file three-way merge between the installed dotfiles, `HEAD` of the dotfiles repo, and the last synced version of each file, which is recorded in the local ref `refs/shallow-backup/synced`. `make_plan()` only reads; nothing changes until the user approves. `--backup-dots` and `--reinstall-dots` update the record for files that are identical on both sides. Don't tell users to run `--backup-dots` on a machine that is behind the repo: it silently reverts newer changes.
+**Multi-system sync** (`sync/`, README → "Synchronize dotfiles on multiple computers"): `--sync-dots` does a per-file three-way merge between the installed dotfiles, `HEAD` of the dotfiles repo, and the last synced version of each file, which is recorded in the local ref `refs/shallow-backup/synced`. `make_plan()` only reads; nothing changes until the user approves. `--backup-dots` and `--reinstall-dots` update the record for files that are identical on both sides. Don't tell users to run `--backup-dots` on a machine that is behind the repo: it silently reverts newer changes.
 
 For a fresh machine, use `--restore-dots-from-repo <url or path>` if the dotfiles have their own repo. Otherwise (README → "Restore a full backup"): clone the backup repo, set `backup_path` in the config to point at it, then run `shallow-backup --reinstall-dots`.
 

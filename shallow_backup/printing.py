@@ -10,6 +10,11 @@ from .constants import ProjInfo
 from .messages import Messages
 
 
+def printable(text: str) -> str:
+    """Show control characters, so that they can't hide a part of the text."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
 def print_blue(text):
     print(Fore.BLUE + text + Style.RESET_ALL)
 
