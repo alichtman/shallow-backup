@@ -120,6 +120,15 @@ class Messages:
         "ERROR: This computer already uses the dotfiles repo in {path}\n"
         "Use --sync-dots to merge dotfiles, or --dots-repo to change the repo."
     )
+    REPO_CONFIG_NOT_SUPPORTED = (
+        "ERROR: The config in your dotfiles repo is from before v5.0, or incomplete: {path}\n"
+        "Update it first. The config on this computer wasn't changed."
+    )
+    CLONE_NOT_UP_TO_DATE = (
+        "WARNING: This clone is behind its remote, or has changes that aren't committed: "
+        "{path}\nIts files are used as they are. To get the latest ones, pull and run "
+        "this again."
+    )
     DOTFILES_ONLY_HERE = (
         "This computer also backs up these, which aren't in the repo's config:"
     )

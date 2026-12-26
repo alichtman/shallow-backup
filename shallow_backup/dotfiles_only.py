@@ -18,6 +18,7 @@ from .backup import backup_dotfiles
 from .config import (
     ConfigKeys,
     edit_config,
+    get_backup_path,
     get_config,
     get_config_path,
     get_default_backup_path,
@@ -52,11 +53,11 @@ from .reinstall import reinstall_dotfiles
 from .sync import (
     config_repo_path,
     installed_path,
+    last_synced_config,
     record_matching_files,
     sync_dotfiles,
     to_repo_path,
 )
-from .upgrade import check_if_config_upgrade_needed
 from .utils import (
     check_if_path_is_valid_dir,
     contract_home,
@@ -87,6 +88,32 @@ def print_dotfiles(message: str, entries: list[str]) -> None:
     )
 
 
+def ignore_rules(config: dict) -> list[str]:
+    """
+    The .gitignore rules that apply to the dotfiles. In a full backup, that includes the ones
+    of the parent repo, unless the dotfiles have their own repo in it.
+    """
+    rules = list(config.get(ConfigKeys.DOTFILES_GITIGNORE, []))
+    dotfiles = os.path.join(get_backup_path(config), "dotfiles")
+    if config.get(ConfigKeys.DOTFILES_PATH) or os.path.exists(
+        os.path.join(dotfiles, ".git")
+    ):
+        return rules
+    for rule in config.get(
+        ConfigKeys.ROOT_GITIGNORE, config.get(ConfigKeys.DEFAULT_GITIGNORE, [])
+    ):
+        in_dotfiles = rule.removeprefix("/").removeprefix("dotfiles/")
+        if in_dotfiles != rule.removeprefix("/"):
+            # A rule without another slash would match in every folder
+            if "/" not in in_dotfiles.rstrip("/") and in_dotfiles not in rules:
+                in_dotfiles = "/" + in_dotfiles
+        elif "/" in rule.rstrip("/") and not rule.startswith("**/"):
+            continue  # Only matches outside of the dotfiles folder
+        if in_dotfiles not in rules:
+            rules.append(in_dotfiles)
+    return rules
+
+
 def add_missing_settings(config: dict, other: dict) -> None:
     """Add the dotfiles and .gitignore rules that are only in the other config."""
     for entry, options in other[ConfigKeys.DOTFILES].items():
@@ -99,43 +126,72 @@ def add_missing_settings(config: dict, other: dict) -> None:
     ]
 
 
+def load_repo_config(repo_config_path: str) -> dict | None:
+    """Read the config in the repo, or print why it can't be used."""
+    try:
+        config = json.loads(Path(repo_config_path).read_text())
+    except json.JSONDecodeError:
+        print_red_bold(Messages.INVALID_CONFIG_SYNTAX.format(path=repo_config_path))
+        return None
+    if (
+        ConfigKeys.LOWEST_SUPPORTED_VERSION not in config
+        or ConfigKeys.DOTFILES not in config
+    ):
+        print_red_bold(Messages.REPO_CONFIG_NOT_SUPPORTED.format(path=repo_config_path))
+        return None
+    return config
+
+
+def save_repo_config(repo_config_path: str, config: dict) -> None:
+    """
+    Install the repo's config, with the changes that were made to it for this machine. It's
+    identical to the repo's file if there are none, so that they count as being in sync.
+    """
+    if config != json.loads(Path(repo_config_path).read_text()):
+        write_config(config, formatting_from=repo_config_path)
+    elif not os.path.samefile(repo_config_path, get_config_path()):
+        shutil.copyfile(repo_config_path, get_config_path())
+
+
 def use_repo_config(repo_config_path: str, dry_run: bool) -> None:
     """
     Replace the config with the repo's. If it isn't the default config, save a copy, and ask
     whether to keep the dotfiles that are only in this one.
     """
+    repo_config = load_repo_config(repo_config_path)
+    if repo_config is None:
+        sys.exit(1)
     if dry_run:
         # Any preview would be of the dotfiles in the wrong config
         print_path_yellow(Messages.DRY_RUN_REPO_CONFIG, repo_config_path)
+
     config = get_config()
-    kept = None
-    if config != get_default_config():
-        with open(repo_config_path) as file:
-            try:
-                repo_config = json.load(file)
-            except json.JSONDecodeError:
-                print_red_bold(
-                    Messages.INVALID_CONFIG_SYNTAX.format(path=repo_config_path)
-                )
-                sys.exit(1)
-        only_here = dotfiles_only_here(config, repo_config)
-        if only_here:
-            print_dotfiles(Messages.DOTFILES_ONLY_HERE, only_here)
-        if dry_run:
-            sys.exit()
+    is_default = config == get_default_config()
+    only_here = [] if is_default else dotfiles_only_here(config, repo_config)
+    if only_here:
+        print_dotfiles(Messages.DOTFILES_ONLY_HERE, only_here)
+    if dry_run:
+        sys.exit()
+
+    if not is_default:
         keep = True
         if only_here:
             keep = keep_dotfiles_prompt() if sys.stdin.isatty() else None
         if keep is None:
             print_red_bold(Messages.CONFIG_NOT_CHANGED)
             sys.exit(1)
-        if keep:
-            kept = {
-                **config,
+        # Always keep the .gitignore rules. Without them, private files could be committed.
+        add_missing_settings(
+            repo_config,
+            {
                 ConfigKeys.DOTFILES: {
-                    entry: config[ConfigKeys.DOTFILES][entry] for entry in only_here
+                    entry: config[ConfigKeys.DOTFILES][entry]
+                    for entry in only_here
+                    if keep
                 },
-            }
+                ConfigKeys.DOTFILES_GITIGNORE: ignore_rules(config),
+            },
+        )
         old_config_path = get_config_path() + ".bak"
         number = 1
         while os.path.exists(old_config_path):
@@ -143,16 +199,9 @@ def use_repo_config(repo_config_path: str, dry_run: bool) -> None:
             old_config_path = f"{get_config_path()}.bak{number}"
         shutil.copy2(get_config_path(), old_config_path)
         print_path_yellow(Messages.SAVED_OLD_CONFIG, old_config_path)
-    elif dry_run:
-        sys.exit()
 
     print_path_blue(Messages.USING_REPO_CONFIG, repo_config_path)
-    shutil.copyfile(repo_config_path, get_config_path())
-    check_if_config_upgrade_needed()
-    if kept:
-        config = get_config()
-        add_missing_settings(config, kept)
-        write_config(config)
+    save_repo_config(repo_config_path, repo_config)
 
 
 def set_dotfiles_path(
@@ -214,6 +263,17 @@ def set_dotfiles_path(
     return dotfiles_path
 
 
+def warn_if_not_up_to_date(dotfiles_path: str) -> None:
+    repo = git.Repo(dotfiles_path)
+    try:
+        repo.remotes.origin.fetch()
+        behind = repo.git.rev_list("--count", "HEAD..@{upstream}") != "0"
+    except git.GitCommandError:
+        behind = False  # Offline, or no upstream branch
+    if behind or repo.is_dirty(untracked_files=True):
+        print_yellow_bold(Messages.CLONE_NOT_UP_TO_DATE.format(path=dotfiles_path))
+
+
 def set_up_restore(new_path: str | None, source: str, dry_run: bool) -> str:
     """
     Get the dotfiles repo on a new machine, and use its config. Can be run again if it was
@@ -255,6 +315,8 @@ def set_up_restore(new_path: str | None, source: str, dry_run: bool) -> str:
         if source not in urls:
             print_red_bold(Messages.NOT_A_CLONE.format(path=dotfiles_path, url=source))
             sys.exit(1)
+        if not dry_run:
+            warn_if_not_up_to_date(dotfiles_path)
 
     set_dotfiles_path(dotfiles_path, source, dry_run, replace_config=not current_path)
     if not os.path.isfile(os.path.join(dotfiles_path, config_repo_path())):
@@ -365,11 +427,58 @@ def back_up(
     record_matching_files(dotfiles_path, os.path.expanduser("~"))
 
 
+def merge_repo_config(dotfiles_path: str) -> bool:
+    """
+    Install the repo's config, and keep what's only in this machine's: dotfiles_path, and the
+    dotfiles and .gitignore rules that aren't in the repo yet. If they were there at the last
+    sync, they've been removed from the repo since then, so they're removed here too.
+    :return: False if the repo's config can't be used.
+    """
+    repo_config_path = os.path.join(dotfiles_path, config_repo_path())
+    merged = load_repo_config(repo_config_path)
+    if merged is None:
+        return False
+    config = get_config()
+    last_synced = last_synced_config(dotfiles_path)
+    add_missing_settings(
+        merged,
+        {
+            ConfigKeys.DOTFILES: {
+                entry: options
+                for entry, options in config[ConfigKeys.DOTFILES].items()
+                if entry not in last_synced.get(ConfigKeys.DOTFILES, {})
+            },
+            ConfigKeys.DOTFILES_GITIGNORE: [
+                rule
+                for rule in config.get(ConfigKeys.DOTFILES_GITIGNORE, [])
+                if rule not in last_synced.get(ConfigKeys.DOTFILES_GITIGNORE, [])
+            ],
+        },
+    )
+    merged[ConfigKeys.DOTFILES_PATH] = config.get(
+        ConfigKeys.DOTFILES_PATH
+    ) or contract_home(dotfiles_path)
+    save_repo_config(repo_config_path, merged)
+    return True
+
+
 def reinstall(dotfiles_path: str, dry_run: bool, verbose: bool) -> None:
     home = os.path.expanduser("~")
-    reinstall_dotfiles(dotfiles_path, home_path=home, dry_run=dry_run, verbose=verbose)
-    if not dry_run:
-        record_matching_files(dotfiles_path, home)
+    # The config comes last, and in one step. If the installation is interrupted, this
+    # machine's config is still complete.
+    has_config = reinstall_dotfiles(
+        dotfiles_path,
+        home_path=home,
+        dry_run=dry_run,
+        verbose=verbose,
+        skip=get_config_path(),
+    )
+    if dry_run:
+        return
+    merged = has_config and merge_repo_config(dotfiles_path)
+    record_matching_files(
+        dotfiles_path, home, merged=(config_repo_path(),) if merged else ()
+    )
 
 
 def offer_sync(dotfiles_path: str) -> bool:
@@ -377,7 +486,8 @@ def offer_sync(dotfiles_path: str) -> bool:
     repo_config = Path(dotfiles_path, config_repo_path())
     if not repo_config.is_file():
         return False
-    only_here = dotfiles_only_here(get_config(), json.loads(repo_config.read_text()))
+    in_repo = load_repo_config(str(repo_config))
+    only_here = dotfiles_only_here(get_config(), in_repo) if in_repo else []
     if not only_here:
         return False
     print_dotfiles(Messages.NOT_IN_REPO_YET, only_here)
@@ -387,21 +497,13 @@ def offer_sync(dotfiles_path: str) -> bool:
     return False
 
 
-def keep_local_settings(old_config: dict, keep_dotfiles: bool) -> None:
-    """
-    Installing the repo's config replaces ours. Put back what isn't in the repo yet:
-    dotfiles_path and, after restoring, the dotfiles that are only backed up on this machine.
-    """
-    if not os.path.exists(get_config_path()):
-        return
-    config = get_config()
-    dotfiles_path = old_config.get(ConfigKeys.DOTFILES_PATH)
-    if dotfiles_path:
-        config[ConfigKeys.DOTFILES_PATH] = dotfiles_path
-    if keep_dotfiles:
-        add_missing_settings(config, old_config)
-    if config != get_config():
-        write_config(config)
+def keep_dotfiles_path(value: str | None) -> None:
+    """The repo's config may not have dotfiles_path yet, and syncing can replace ours."""
+    if value and os.path.exists(get_config_path()):
+        config = get_config()
+        if config.get(ConfigKeys.DOTFILES_PATH) != value:
+            config[ConfigKeys.DOTFILES_PATH] = value
+            write_config(config)
 
 
 def run_dotfiles_only(
@@ -442,7 +544,7 @@ def run_dotfiles_only(
             return 0
         action = choice.removesuffix(" dotfiles")
 
-    old_config = get_config()
+    saved_path = get_config().get(ConfigKeys.DOTFILES_PATH)
     exit_code = 0
     if action == "back up":
         back_up(dotfiles_path, remote, dry_run, verbose)
@@ -458,7 +560,7 @@ def run_dotfiles_only(
             ai_tool=ai_tool,
         )
     if not dry_run:
-        keep_local_settings(old_config, keep_dotfiles=action == "restore")
+        keep_dotfiles_path(saved_path)
         if action == "restore" and not exit_code and offer_sync(dotfiles_path):
             return run_dotfiles_only(dotfiles_path, "sync", ai_tool=ai_tool)
     return exit_code or 0

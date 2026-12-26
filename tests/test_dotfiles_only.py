@@ -10,6 +10,7 @@ from click.testing import CliRunner
 from .test_cli import snapshot
 
 main = import_module("shallow_backup.__main__")
+reinstall_module = import_module("shallow_backup.reinstall")
 
 
 def run(*args, exit_code=0):
@@ -450,7 +451,7 @@ def test_restore_with_an_existing_config(
     assert ".gone" not in output  # It isn't on this machine
     config = sandbox.read_config()
     assert (".mine" in config["dotfiles"]) == kept
-    assert (".mine-secret" in config["dotfiles-gitignore"]) == kept
+    assert ".mine-secret" in config["dotfiles-gitignore"]
     assert str(sandbox.config_path) in config["dotfiles"]
     assert config["dotfiles_path"] == f"~/{DEFAULT}"
     assert (sandbox.home / ".zshrc").read_text() == "old"
@@ -474,6 +475,176 @@ def test_restore_then_sync_shares_the_kept_dotfiles(
     assert sandbox.config_path.name in from_machine
     assert ".mine" in from_machine
     assert "From the repo" not in output
+
+
+@pytest.fixture
+def repo_config(sandbox, new_machine):
+    """Change the config in the repo that is restored from."""
+    repo = sandbox.root / "remote"
+    path = repo / f":{str(sandbox.config_path)[1:]}"
+
+    def change(function, files=()):
+        config = json.loads(path.read_text())
+        function(config)
+        path.write_text(json.dumps(config))
+        for name, text in dict(files).items():
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(text)
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "change")
+
+    return change
+
+
+def test_reinstall_keeps_the_dotfiles_that_are_not_in_the_repo(
+    sandbox, machine_with_config, answer
+):
+    (sandbox.home / ".zshrc").write_text("here")
+    answer(KEEP, " No")  # Don't replace .zshrc
+    run("--restore-dots-from-repo", machine_with_config, exit_code=1)
+    config = sandbox.read_config()
+    answer()
+    run("--reinstall-dots")
+    assert (sandbox.home / ".zshrc").read_text() == "old"
+    assert ".mine" in sandbox.read_config()["dotfiles"]
+    assert ".mine-secret" in sandbox.read_config()["dotfiles-gitignore"]
+    assert sandbox.read_config() == config
+
+
+def test_interrupted_restore_keeps_the_choice(
+    sandbox, machine_with_config, answer, monkeypatch
+):
+    copy = reinstall_module.copy
+
+    def fail(source, dest):
+        copy(source, dest)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(reinstall_module, "copy", fail)
+    answer(KEEP)
+    run("--restore-dots-from-repo", machine_with_config, exit_code=1)
+    assert ".mine" in sandbox.read_config()["dotfiles"]
+    monkeypatch.setattr(reinstall_module, "copy", copy)
+    answer(" No")
+    run("--restore-dots-from-repo", machine_with_config)
+    assert ".mine" in sandbox.read_config()["dotfiles"]
+    assert sandbox.read_config()["dotfiles_path"] == f"~/{DEFAULT}"
+
+
+def test_restore_continues_after_files_that_cannot_be_installed(
+    sandbox, machine_with_config, repo_config, answer
+):
+    """One in a folder that can't be created, and one that is a symlink into the repo."""
+    locked = sandbox.root / "locked"
+    locked.mkdir()
+    locked.chmod(0o555)
+    file = f"{locked}/app/conf"
+    repo_config(
+        lambda config: config.update(
+            dotfiles={
+                str(sandbox.config_path): {},
+                file: {},
+                ".linked": {},
+                ".zshrc": {},
+            }
+        ),
+        {":" + file[1:]: "x", ".linked": "linked"},
+    )
+    repo = sandbox.root / "remote"
+    (sandbox.home / ".linked").symlink_to(repo / ".linked")
+    answer(KEEP, " No")
+    output = run("--restore-dots-from-repo", str(repo))
+    locked.chmod(0o755)
+    assert "permission errors" in output
+    assert (sandbox.home / ".zshrc").read_text() == "old"
+    assert (repo / ".linked").read_text() == "linked"
+    assert ".mine" in sandbox.read_config()["dotfiles"]
+
+
+@pytest.mark.parametrize("missing", ["lowest_supported_version", "dotfiles"])
+@pytest.mark.parametrize("dry_run", [[], ["--dry-run"]])
+def test_restore_refuses_an_old_config_in_the_repo(
+    sandbox, machine_with_config, repo_config, answer, missing, dry_run
+):
+    repo_config(lambda config: config.pop(missing))
+    git(sandbox.home, "clone", "-q", machine_with_config, DEFAULT)
+    old_config = sandbox.config_path.read_text()
+    answer()
+    output = run("--restore-dots-from-repo", machine_with_config, *dry_run, exit_code=1)
+    assert "before v5.0" in output
+    assert sandbox.config_path.read_text() == old_config
+    assert not list(sandbox.root.glob("*.bak*"))
+    assert not (sandbox.home / ".zshrc").exists()
+
+
+@pytest.mark.parametrize("nested_repo", [False, True])
+def test_restore_keeps_the_rules_of_a_full_backup(
+    sandbox, new_machine, answer, nested_repo
+):
+    """The parent's .gitignore doesn't apply to dotfiles that have their own repo."""
+    if nested_repo:
+        (sandbox.backup / "dotfiles" / ".git").mkdir(parents=True)
+    sandbox.write_config(
+        dotfiles={".zshrc": {}},
+        **{
+            "root-gitignore": [
+                "dotfiles/.app/token",
+                "dotfiles/.netrc",
+                "dotfiles/.ssh",
+                "*.key",
+                "packages/list",
+            ],
+            "dotfiles-gitignore": [".ssh"],
+        },
+    )
+    before = json.loads(
+        next((sandbox.root / "remote").glob(":*/**/shallow-backup.json")).read_text()
+    )["dotfiles-gitignore"]
+    answer()
+    run("--restore-dots-from-repo", new_machine)
+    added = [
+        rule
+        for rule in sandbox.read_config()["dotfiles-gitignore"]
+        if rule not in before and rule != "*.log"  # From the repo's .gitignore
+    ]
+    assert added == ([] if nested_repo else [".app/token", "/.netrc", "*.key"])
+
+
+def test_restore_again_removes_what_was_removed_from_the_repo(
+    sandbox, machine_with_config, repo_config, answer
+):
+    repo_config(lambda config: config["dotfiles"].update({".x": {}}), {".x": "x"})
+    answer(KEEP, " No")
+    run("--restore-dots-from-repo", machine_with_config)
+    assert ".x" in sandbox.read_config()["dotfiles"]
+    repo_config(lambda config: config["dotfiles"].pop(".x"))
+    git(sandbox.home / DEFAULT, "pull", "-q")
+    answer(" No")
+    run("--restore-dots-from-repo", machine_with_config)
+    assert ".x" not in sandbox.read_config()["dotfiles"]
+    assert ".mine" in sandbox.read_config()["dotfiles"]
+    assert (sandbox.home / ".x").exists()
+
+
+def test_restore_with_a_config_that_is_a_symlink_into_the_repo(
+    sandbox, new_machine, answer
+):
+    repo = sandbox.root / "remote"
+    sandbox.config_path.symlink_to(repo / f":{str(sandbox.config_path)[1:]}")
+    answer()
+    run("--restore-dots-from-repo", str(repo))
+    assert sandbox.config_path.is_symlink()
+    assert (sandbox.home / ".zshrc").read_text() == "old"
+
+
+def test_restore_warns_about_an_outdated_clone(
+    sandbox, new_machine, repo_config, answer
+):
+    git(sandbox.home, "clone", "-q", new_machine, DEFAULT)
+    answer()
+    assert "WARNING" not in run("--restore-dots-from-repo", new_machine)
+    repo_config(lambda config: None, {".zshrc": "newest"})
+    assert "behind its remote" in run("--restore-dots-from-repo", new_machine)
 
 
 def test_restore_can_sync_the_kept_dotfiles(

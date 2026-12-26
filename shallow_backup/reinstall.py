@@ -2,7 +2,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shlex import quote
-from shutil import copy, copyfile, copytree
+from shutil import SameFileError, copy, copyfile, copytree
 
 from colorama import Fore
 
@@ -68,9 +68,14 @@ def reinstall_dotfiles(
     home_path: str = os.path.expanduser("~"),
     dry_run: bool = False,
     verbose: bool = False,
-):
-    """Reinstall all dotfiles and folders by copying them from dots_path
-    to a path relative to home_path, or to an absolute path."""
+    skip: str | None = None,
+) -> bool:
+    """
+    Reinstall all dotfiles and folders by copying them from dots_path
+    to a path relative to home_path, or to an absolute path.
+    :param skip: Path of an installed file to leave alone.
+    :return: Whether that file would have been installed.
+    """
     exit_if_dir_is_empty(dots_path, "dotfile")
     print_section_header(Messages.REINSTALLING_DOTFILES_HEADER, Fore.BLUE)
 
@@ -82,8 +87,14 @@ def reinstall_dotfiles(
 
     reinstallation_error_count = 0
     files_with_permission_errors = set()
+    skipped = False
     # Copy files from backup to system
     for dot_source, dot_dest in full_path_dotfiles_to_reinstall:
+        if skip and os.path.abspath(dot_dest) == os.path.abspath(skip):
+            skipped = True
+            if not dry_run:
+                continue
+
         if verbose:
             print_dry_run_copy_info(dot_source, dot_dest)
             if dry_run:
@@ -102,14 +113,17 @@ def reinstall_dotfiles(
             reinstallation_error_count += 1
             continue
 
-        safe_mkdir(dot_dest.parent)
         try:
+            safe_mkdir(dot_dest.parent)
             copy(dot_source, dot_dest)
+        except SameFileError:
+            # The installed file is a symlink to the one in the repo
+            continue
         except PermissionError as err:
             files_with_permission_errors.add(
                 find_path_for_permission_error_reporting(err.filename)
             )
-        except FileNotFoundError as err:
+        except OSError as err:
             print_red_bold(Messages.REINSTALL_ERROR.format(error=err))
 
     if reinstallation_error_count != 0:
@@ -121,6 +135,7 @@ def reinstall_dotfiles(
         print_list_pretty(sorted(files_with_permission_errors))
 
     print_section_header(Messages.DOTFILES_REINSTALLED_HEADER, Fore.BLUE)
+    return skipped
 
 
 def reinstall_fonts(fonts_path: str, dry_run: bool = False, verbose: bool = False):

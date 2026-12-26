@@ -231,7 +231,7 @@ $ shallow-backup --restore-dots-from-repo <url of your dotfiles repo>
 
 This uses the config in the repo. If this computer backs up dotfiles that aren't in it:
 
-1. It lists them, and asks if you want to keep them. The old config is saved next to the new one, as `shallow-backup.json.bak`.
+1. It lists them, and asks if you want to keep them. The old config is saved next to the new one, as `shallow-backup.json.bak`. Its `.gitignore` rules are always kept, so that files you were ignoring aren't committed.
 2. It installs the dotfiles from the repo, and asks before replacing any files that are different.
 3. It offers to add the ones you kept to the repo, so that your other computers get them too. This is a normal [sync](#synchronize-dotfiles-on-multiple-computers), so you see the changes before anything is committed. To do it later, run `$ shallow-backup --sync-dots`.
 
