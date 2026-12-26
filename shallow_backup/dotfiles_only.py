@@ -1,0 +1,331 @@
+"""
+Dotfiles-only mode: work directly on one dotfiles repo, without a parent backup directory.
+It's on when dotfiles_path is in the config, which --dots-repo sets.
+"""
+
+import filecmp
+import os
+import shutil
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import git
+from colorama import Fore
+
+from .backup import backup_dotfiles
+from .config import (
+    ConfigKeys,
+    edit_config,
+    get_config,
+    get_config_path,
+    get_default_config,
+    get_default_dotfiles_path,
+    write_config,
+)
+from .git_wrapper import (
+    create_gitignore,
+    git_add_all_commit_push,
+    git_set_remote,
+    safe_git_init,
+)
+from .messages import Messages
+from .printing import (
+    print_dry_run_copy_info,
+    print_list_pretty,
+    print_path_blue,
+    print_path_yellow,
+    print_red_bold,
+    print_yellow_bold,
+    prompt_yes_no,
+)
+from .prompts import (
+    add_to_config_prompt,
+    dotfiles_menu_prompt,
+    git_url_prompt,
+    remove_from_config_prompt,
+)
+from .reinstall import reinstall_dotfiles
+from .sync import (
+    config_repo_path,
+    installed_path,
+    record_matching_files,
+    sync_dotfiles,
+    to_repo_path,
+)
+from .upgrade import check_if_config_upgrade_needed
+from .utils import (
+    check_if_path_is_valid_dir,
+    contract_home,
+    expand_to_abs_path,
+    get_abs_path_subfiles,
+    safe_mkdir,
+)
+
+
+def set_dotfiles_path(new_path: str, remote: str | None, dry_run: bool) -> str:
+    """
+    Turn on dotfiles-only mode for this directory. Clones the remote if there's nothing there.
+    :return: Absolute path of the dotfiles repo.
+    """
+    dotfiles_path = expand_to_abs_path(new_path)
+    if not check_if_path_is_valid_dir(dotfiles_path):
+        sys.exit(1)
+
+    if not os.path.isdir(dotfiles_path) or not os.listdir(dotfiles_path):
+        if dry_run:
+            message = Messages.DRY_RUN_CLONE if remote else Messages.DRY_RUN_CREATE
+            print_yellow_bold(message.format(url=remote, path=dotfiles_path))
+            sys.exit()
+        if remote:
+            print_path_yellow(Messages.CLONING, dotfiles_path)
+            try:
+                git.Repo.clone_from(remote, dotfiles_path)
+            except git.GitCommandError as err:
+                print_red_bold(
+                    Messages.CLONE_FAILED.format(url=remote, error=err.stderr.strip())
+                )
+                sys.exit(1)
+        else:
+            safe_mkdir(dotfiles_path)
+            print_path_blue(Messages.CREATED_DIRECTORY, dotfiles_path)
+
+    # On a new machine, the config in the repo is the one to use
+    repo_config = os.path.join(dotfiles_path, config_repo_path())
+    if os.path.isfile(repo_config) and get_config() == get_default_config():
+        if dry_run:
+            # Any preview would be of the dotfiles in the wrong config
+            print_path_yellow(Messages.DRY_RUN_REPO_CONFIG, repo_config)
+            sys.exit()
+        print_path_blue(Messages.USING_REPO_CONFIG, repo_config)
+        shutil.copyfile(repo_config, get_config_path())
+        check_if_config_upgrade_needed()
+
+    if dry_run:
+        return dotfiles_path
+
+    config = get_config()
+    config[ConfigKeys.DOTFILES_PATH] = contract_home(dotfiles_path)
+    # .gitignore is generated from the config, so keep the rules that are already in it
+    gitignore = Path(dotfiles_path) / ".gitignore"
+    if gitignore.is_file():
+        rules = config.setdefault(ConfigKeys.DOTFILES_GITIGNORE, [])
+        rules += [
+            line
+            for line in gitignore.read_text().splitlines()
+            if line.strip() and line not in rules
+        ]
+    write_config(config)
+    print_path_blue(Messages.ONLY_MANAGING_DOTFILES, dotfiles_path)
+    return dotfiles_path
+
+
+def set_up_bootstrap(new_path: str | None, url: str, dry_run: bool) -> str:
+    """
+    Clone the dotfiles repo to a new machine, and use its config. Can be run again if it was
+    interrupted.
+    :return: Absolute path of the dotfiles repo.
+    """
+    dotfiles_path = expand_to_abs_path(new_path or get_default_dotfiles_path())
+    config = get_config()
+    current_path = config.get(ConfigKeys.DOTFILES_PATH)
+    if config != get_default_config() and (
+        not current_path or expand_to_abs_path(current_path) != dotfiles_path
+    ):
+        print_red_bold(Messages.ALREADY_SET_UP.format(config_path=get_config_path()))
+        sys.exit(1)
+
+    if os.path.isdir(dotfiles_path) and os.listdir(dotfiles_path):
+        try:
+            urls = [
+                remote.url
+                for remote in git.Repo(dotfiles_path).remotes
+                if remote.name == "origin"
+            ]
+        except git.InvalidGitRepositoryError:
+            urls = []
+        if url not in urls:
+            print_red_bold(Messages.NOT_A_CLONE.format(path=dotfiles_path, url=url))
+            sys.exit(1)
+
+    set_dotfiles_path(dotfiles_path, url, dry_run)
+    if not os.path.isfile(os.path.join(dotfiles_path, config_repo_path())):
+        print_yellow_bold(Messages.NO_CONFIG_IN_REPO)
+    return dotfiles_path
+
+
+def files_to_replace(dotfiles_path: str, home: str) -> list[str]:
+    """Installed files that are different from the repo's."""
+    different = set()
+    for entry in get_config()[ConfigKeys.DOTFILES]:
+        source = os.path.join(dotfiles_path, to_repo_path(entry))
+        files = [source] if os.path.isfile(source) else get_abs_path_subfiles(source)
+        for file in files:
+            dest = installed_path(os.path.relpath(file, dotfiles_path), home)
+            # dotfiles_path is only in the installed config, so it's always different
+            if not os.path.isfile(dest) or os.path.realpath(dest) == os.path.realpath(
+                get_config_path()
+            ):
+                continue
+            try:
+                same = filecmp.cmp(file, dest, shallow=False)
+            except OSError:
+                same = False
+            if not same:
+                different.add(dest)
+    return sorted(different)
+
+
+def bootstrap(dotfiles_path: str, dry_run: bool, verbose: bool) -> int:
+    different = files_to_replace(dotfiles_path, os.path.expanduser("~"))
+    if different:
+        print_yellow_bold(Messages.FILES_DIFFERENT_FROM_REPO)
+        print_list_pretty(different)
+        may_replace = dry_run or (
+            sys.stdin.isatty()
+            and prompt_yes_no(Messages.CONFIRM_REPLACE_FILES, Fore.RED, invert=True)
+        )
+        if not may_replace:
+            print_red_bold(Messages.NOTHING_INSTALLED)
+            return 1
+    reinstall(dotfiles_path, dry_run, verbose)
+    return 0
+
+
+def exit_if_backed_up_folder_contains(dotfiles_path: str) -> None:
+    """A folder can't be copied into itself."""
+    repo = Path(dotfiles_path).resolve()
+    for entry in get_config()[ConfigKeys.DOTFILES]:
+        source = Path(os.path.expanduser("~"), entry).resolve()
+        if source == repo or source in repo.parents:
+            print_red_bold(
+                Messages.FOLDER_CONTAINS_REPO.format(entry=entry, path=dotfiles_path)
+            )
+            sys.exit(1)
+
+
+def remove_path(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    elif path.exists() or path.is_symlink():
+        path.unlink()
+
+
+def back_up_in_place(dotfiles_path: str, dry_run: bool, verbose: bool) -> None:
+    """
+    Update the repo's copy of every dotfile in the config. Unlike a backup to a parent
+    directory, this never touches other files in the repo, or dotfiles that were skipped or
+    don't exist on this machine.
+    """
+    exit_if_backed_up_folder_contains(dotfiles_path)
+    if dry_run:
+        backup_dotfiles(dotfiles_path, dry_run=True, verbose=True)
+        return
+
+    # Copy everything before replacing anything: installed dotfiles can be symlinks to the
+    # files in the repo.
+    with TemporaryDirectory(dir=dotfiles_path, prefix=".shallow-backup-") as staging:
+        backup_dotfiles(staging, skip=True)
+        # Sorted, so that a folder is replaced before the paths inside it
+        for entry in sorted(map(os.path.normpath, get_config()[ConfigKeys.DOTFILES])):
+            staged = Path(staging, to_repo_path(entry))
+            if not staged.exists():
+                continue
+            dest = Path(dotfiles_path, to_repo_path(entry))
+            if verbose:
+                print_dry_run_copy_info(
+                    os.path.join(os.path.expanduser("~"), entry), str(dest)
+                )
+            remove_path(dest)
+            safe_mkdir(dest.parent)
+            shutil.move(staged, dest)
+
+
+def back_up(
+    dotfiles_path: str, remote: str | None, dry_run: bool, verbose: bool
+) -> None:
+    if dry_run:
+        back_up_in_place(dotfiles_path, dry_run, verbose)
+        git_add_all_commit_push(None, dry_run=True)
+        return
+    repo, is_new = safe_git_init(dotfiles_path)
+    if is_new and not remote:
+        git_url_prompt(repo)
+    create_gitignore(dotfiles_path, ConfigKeys.DOTFILES_GITIGNORE)
+    back_up_in_place(dotfiles_path, dry_run, verbose)
+    git_add_all_commit_push(repo)
+    record_matching_files(dotfiles_path, os.path.expanduser("~"))
+
+
+def reinstall(dotfiles_path: str, dry_run: bool, verbose: bool) -> None:
+    home = os.path.expanduser("~")
+    reinstall_dotfiles(dotfiles_path, home_path=home, dry_run=dry_run, verbose=verbose)
+    if not dry_run:
+        record_matching_files(dotfiles_path, home)
+
+
+def keep_dotfiles_path(value: str | None) -> None:
+    """The repo's config may not have dotfiles_path yet, and installing it replaces ours."""
+    if value and os.path.exists(get_config_path()):
+        config = get_config()
+        if config.get(ConfigKeys.DOTFILES_PATH) != value:
+            config[ConfigKeys.DOTFILES_PATH] = value
+            write_config(config)
+
+
+def run_dotfiles_only(
+    dotfiles_path: str,
+    action: str | None,
+    remote: str | None = None,
+    dry_run: bool = False,
+    verbose: bool = False,
+    ai_tool: str | bool | None = None,
+) -> int:
+    """
+    :param action: "back up", "reinstall", "bootstrap" or "sync". Shows a menu if it's None.
+    :return: Exit code
+    """
+    if not os.path.isdir(dotfiles_path):
+        print_red_bold(Messages.DOTFILES_REPO_MISSING.format(path=dotfiles_path))
+        return 1
+
+    if remote and dry_run:
+        print_path_yellow(Messages.DRY_RUN_SET_REMOTE, remote)
+    elif remote:
+        repo, _ = safe_git_init(dotfiles_path)
+        if remote not in [r.url for r in repo.remotes if r.name == "origin"]:
+            git_set_remote(repo, remote)
+
+    if action is None:
+        choice = dotfiles_menu_prompt()
+        config_actions = {
+            "add path to config": add_to_config_prompt,
+            "remove path from config": remove_from_config_prompt,
+            "edit config": edit_config,
+        }
+        if choice in config_actions and dry_run:
+            print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
+            return 0
+        if choice in config_actions:
+            config_actions[choice]()
+            return 0
+        action = choice.removesuffix(" dotfiles")
+
+    saved_path = get_config().get(ConfigKeys.DOTFILES_PATH)
+    exit_code = 0
+    if action == "back up":
+        back_up(dotfiles_path, remote, dry_run, verbose)
+    elif action == "reinstall":
+        reinstall(dotfiles_path, dry_run, verbose)
+    elif action == "bootstrap":
+        exit_code = bootstrap(dotfiles_path, dry_run, verbose)
+    elif action == "sync":
+        exit_code = sync_dotfiles(
+            dotfiles_path,
+            home=os.path.expanduser("~"),
+            dry_run=dry_run,
+            ai_tool=ai_tool,
+        )
+    if not dry_run:
+        keep_dotfiles_path(saved_path)
+    return exit_code or 0

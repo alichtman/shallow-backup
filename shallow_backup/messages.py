@@ -90,6 +90,57 @@ class Messages:
     REMOVING_PATH = "Removing {path} from backup..."
     CHOOSE_ACTION = "What would you like to do?"
     INVALID_CHOICE = "ERR: Invalid choice."
+    CHOOSE_WHAT_TO_MANAGE = "What should shallow-backup manage?"
+    ENTER_DOTFILES_REPO_PATH = (
+        "Enter a new directory, or the path of your dotfiles repo (default: "
+        "{default_path}):"
+    )
+    ENTER_DOTFILES_REPO_URL = "Enter the URL of your dotfiles repo:"
+    ENTER_CLONE_PATH = "Enter a directory to clone it to (default: {default_path}):"
+
+    # Dotfiles-only mode
+    ONLY_MANAGING_DOTFILES = "shallow-backup now only manages:"
+    ONLY_DOTFILES_SUPPORTED = (
+        "ERROR: shallow-backup only manages the dotfiles in {path}\n"
+        "To back up anything else, remove dotfiles_path from the config with --edit."
+    )
+    NOT_DELETING_DOTFILES_REPO = (
+        "ERROR: Not deleting your dotfiles repo. Delete it yourself if you're sure: "
+        "{path}"
+    )
+    DRY_RUN_CLONE = "Dry run: Would have cloned {url} to {path}"
+    DRY_RUN_CREATE = "Dry run: Would have created {path}"
+    CLONING = "Cloning to:"
+    CLONE_FAILED = "ERROR: Couldn't clone {url}\n{error}"
+    USING_REPO_CONFIG = "Using the config from:"
+    DRY_RUN_REPO_CONFIG = "Dry run: Would have used the config from:"
+    ALREADY_SET_UP = (
+        "ERROR: This machine is already set up: {config_path}\n"
+        "Use --sync-dots to merge dotfiles, or --dots-repo to change the repo. To start "
+        "over with the config in your dotfiles repo, run --delete-config first."
+    )
+    NOT_A_CLONE = (
+        "ERROR: {path} already exists, and isn't a clone of {url}\n"
+        "Choose another directory with --dots-repo."
+    )
+    NO_CONFIG_IN_REPO = (
+        "There's no shallow-backup config in this repo, so only the default dotfiles "
+        "will be installed."
+    )
+    FILES_DIFFERENT_FROM_REPO = "These files are different from the ones in the repo:"
+    CONFIRM_REPLACE_FILES = "Replace them with the repo's?"
+    NOTHING_INSTALLED = (
+        "Nothing was installed. Run --sync-dots to merge them with the repo, or "
+        "--reinstall-dots to replace them."
+    )
+    FOLDER_CONTAINS_REPO = (
+        "ERROR: {entry} is backed up, but contains the dotfiles repo: {path}\n"
+        "Move the repo, or back up specific paths instead."
+    )
+    DOTFILES_REPO_MISSING = (
+        "ERROR: The dotfiles repo doesn't exist: {path}\n"
+        "Move or clone it there, or choose another directory with --dots-repo."
+    )
 
     # Shared output
     VERSION_INFO = "v{version} by {author} (@{github})"

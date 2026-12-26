@@ -24,6 +24,7 @@ from .config import (
     safe_create_config,
     write_config,
 )
+from .dotfiles_only import run_dotfiles_only, set_dotfiles_path, set_up_bootstrap
 from .git_wrapper import (
     create_gitignore,
     git_add_all_commit_push,
@@ -42,6 +43,7 @@ from .printing import (
 )
 from .prompts import (
     add_to_config_prompt,
+    first_run_prompt,
     git_url_prompt,
     main_menu_prompt,
     path_update_prompt,
@@ -266,10 +268,21 @@ def run_admin_action(
     help="Back up package libraries.",
 )
 @click.option(
+    "--bootstrap-dots",
+    metavar="URL",
+    default=None,
+    help="Set up a new machine: clone your dotfiles repo (to --dots-repo, if given) and install it.",
+)
+@click.option(
     "--delete-config", is_flag=True, default=False, help="Delete config file."
 )
 @click.option(
     "--destroy-backup", is_flag=True, default=False, help="Delete backup directory."
+)
+@click.option(
+    "--dots-repo",
+    default=None,
+    help="Only manage the dotfiles repo in this directory, from now on. With --remote, clones it if needed.",
 )
 @click.option(
     "--dry-run",
@@ -360,6 +373,8 @@ def cli(
     delete_config,
     destroy_backup,
     backup_dots_flag,
+    bootstrap_dots,
+    dots_repo,
     dry_run,
     backup_fonts_flag,
     backup_all_flag,
@@ -412,10 +427,22 @@ def cli(
     selected = next((selection for selection, flag in flags.items() if flag), None)
     has_cli_arg = selected or no_new_backup_path_prompt or sync_dots
 
+    if bootstrap_dots:
+        only_dotfiles_path = set_up_bootstrap(dots_repo, bootstrap_dots, dry_run)
+    elif dots_repo:
+        only_dotfiles_path = set_dotfiles_path(dots_repo, remote, dry_run)
+    else:
+        only_dotfiles_path = get_config().get(ConfigKeys.DOTFILES_PATH)
+
     backup_config = get_config()
 
     # Perform administrative action and exit.
     if admin_action:
+        if destroy_backup and only_dotfiles_path and not (version or delete_config):
+            print_red_bold(
+                Messages.NOT_DELETING_DOTFILES_REPO.format(path=only_dotfiles_path)
+            )
+            sys.exit(1)
         run_admin_action(
             backup_config,
             add_dot,
@@ -430,6 +457,46 @@ def cli(
     # Start CLI
     if not no_splash:
         splash_screen()
+
+    # Nothing has been backed up yet, so ask what to manage. Never ask in scripts.
+    if (
+        (selected == ("back up", "dotfiles") or not has_cli_arg)
+        and not (only_dotfiles_path or new_path)
+        and not os.path.exists(
+            expand_to_abs_path(backup_config[ConfigKeys.BACKUP_PATH])
+        )
+        and sys.stdin.isatty()
+    ):
+        chosen_path, bootstrap_dots = first_run_prompt()
+        if bootstrap_dots:
+            only_dotfiles_path = set_up_bootstrap(chosen_path, bootstrap_dots, dry_run)
+        elif chosen_path:
+            only_dotfiles_path = set_dotfiles_path(chosen_path, remote, dry_run)
+
+    if only_dotfiles_path:
+        action, target = selected or (None, "dotfiles")
+        if new_path or target not in ("dotfiles", "all"):
+            print_red_bold(
+                Messages.ONLY_DOTFILES_SUPPORTED.format(path=only_dotfiles_path)
+            )
+            sys.exit(1)
+        if bootstrap_dots:
+            action = "bootstrap"
+        elif sync_dots:
+            action = "sync"
+        elif dots_repo and not action:
+            # Only asked to set the path
+            action = "none"
+        sys.exit(
+            run_dotfiles_only(
+                expand_to_abs_path(only_dotfiles_path),
+                action,
+                remote=remote,
+                dry_run=dry_run,
+                verbose=verbose,
+                ai_tool=False if no_ai else ai_tool,
+            )
+        )
 
     # User entered a new path, so update the config
     if new_path:

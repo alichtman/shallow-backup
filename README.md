@@ -20,8 +20,14 @@ I use it to manage [my dotfiles](https://github.com/alichtman/dotfiles).
   - [Method 2: `uv`](#method-2-uv)
   - [Method 3: Install From Source](#method-3-install-from-source)
 - [Dependencies](#dependencies)
+- [Getting Started](#getting-started)
+  - [Back up your dotfiles](#back-up-your-dotfiles)
+  - [Set up another computer](#set-up-another-computer)
+  - [Day to day](#day-to-day)
+  - [Back up everything](#back-up-everything)
 - [Usage](#usage)
 - [Recipes](#recipes)
+  - [Switch to only backing up dotfiles](#switch-to-only-backing-up-dotfiles)
   - [Maintain a separate repo for your dotfiles](#maintain-a-separate-repo-for-your-dotfiles)
   - [Synchronize dotfiles on multiple computers](#synchronize-dotfiles-on-multiple-computers)
   - [Reinstall dotfiles from a backup](#reinstall-dotfiles-from-a-backup)
@@ -82,7 +88,70 @@ $ uv tool install .
 - `pre-commit`
 - `trufflehog`
 
-If you are missing the dependencies, you will be guided to install them.
+Install both before your first backup. `shallow-backup` uses them to scan every commit for secrets, and stops before committing if they're missing. With Homebrew, run `$ brew install pre-commit trufflehog`.
+
+### Getting Started
+
+---
+
+`shallow-backup` copies your dotfiles into a git repo, and copies them back when you need them. The originals stay where they are, and nothing is symlinked.
+
+#### Back up your dotfiles
+
+1. Create an empty repo on GitHub, or wherever you host git repos. Make it private if you aren't sure what's in your dotfiles.
+
+2. The usual shell, git, tmux and Vim files are [backed up by default](#what-can-i-back-up). Add any others you care about:
+
+   ```bash
+   $ shallow-backup --add-dot ~/.config/kitty
+   ```
+
+   Run it once for each file or folder. To see or change the whole list, run `$ shallow-backup --edit`.
+
+3. Back up:
+
+   ```bash
+   $ shallow-backup --backup-dots
+   ```
+
+   The first time, it asks what to manage. Choose **Just my dotfiles**, and press Enter to keep the repo in the default location, or type another path. Then it asks for a remote: enter the URL of your empty repo.
+
+   It copies your dotfiles, shows what changed, and offers to commit and push. Read the list of files before you say yes.
+
+   Dotfiles in the list that don't exist on this computer are skipped.
+
+#### Set up another computer
+
+Once your dotfiles are pushed, install `shallow-backup` on the other computer and run:
+
+```bash
+$ shallow-backup --bootstrap-dots <url of your dotfiles repo>
+```
+
+Or run `$ shallow-backup` and choose **Set up this computer from a dotfiles repo I already have**.
+
+This clones the repo, uses the `shallow-backup` config in it, and installs your dotfiles. If any files on the computer are different from the ones in the repo, it lists them and asks before replacing them.
+
+Files outside your home directory, like `/etc/zshenv`, usually need root to install. They're listed at the end so that you can copy them yourself. In the repo, they're in a folder that starts with `:`, like `:etc/zshenv`.
+
+> **Warning**
+> Don't choose **Just my dotfiles** on a second computer. The backup would copy that computer's dotfiles over the ones in the repo.
+
+#### Day to day
+
+| You want to | Run |
+| --- | --- |
+| Save changes, if you use one computer | `shallow-backup --backup-dots` |
+| Share changes between computers | `shallow-backup --sync-dots` |
+| Put the repo's version back on this computer | `shallow-backup --reinstall-dots` |
+| Start backing up another file or folder | `shallow-backup --add-dot <path>` |
+| See what a command would do | Add `--dry-run` |
+
+If you use more than one computer, use `--sync-dots` instead of `--backup-dots`. It [merges changes from both sides](#synchronize-dotfiles-on-multiple-computers).
+
+#### Back up everything
+
+To also back up packages, fonts and app configs, choose **Everything** when you're asked what to manage, or run `$ shallow-backup --backup-all`. These backups go in `~/shallow-backup`, with [one folder for each type](#output-structure).
 
 ### Usage
 
@@ -109,8 +178,12 @@ Options:
   --backup-dots                Back up dotfiles.
   --backup-fonts               Back up installed fonts.
   --backup-packages            Back up package libraries.
+  --bootstrap-dots URL         Set up a new machine: clone your dotfiles repo
+                               (to --dots-repo, if given) and install it.
   --delete-config              Delete config file.
   --destroy-backup             Delete backup directory.
+  --dots-repo TEXT             Only manage the dotfiles repo in this directory,
+                               from now on. With --remote, clones it if needed.
   --dry-run                    Don't change anything, just give verbose output.
   --new-path TEXT              Input a new back up directory path.
   --no-new-backup-path-prompt  Skip setting new back up directory path prompt.
@@ -137,9 +210,37 @@ Options:
 
 ---
 
+#### Switch to only backing up dotfiles
+
+If you're new to `shallow-backup`, see [Getting Started](#getting-started) instead.
+
+Point `shallow-backup` at your dotfiles repo once:
+
+```bash
+$ shallow-backup --dots-repo ~/dotfiles
+```
+
+From then on, `--backup-dots`, `--reinstall-dots`, `--sync-dots` and the interactive menu work directly on that git repo. There is no parent `~/shallow-backup` directory, and packages, fonts and app configs are left alone.
+
+- Backing up only replaces the paths in your config, so other files in the repo are safe. Files you delete from a backed up folder are also deleted from the repo, but a dotfile that doesn't exist on this computer stays in it.
+- Rules in the repo's `.gitignore` are added to `dotfiles-gitignore` in the config. Make later changes there.
+- The path is saved as `dotfiles_path` in the config. If your computers share the config, keep the repo in the same place on all of them.
+
+If your dotfiles are already in their own repo in `~/shallow-backup/dotfiles`, move it first. This is the default location, but any other works too:
+
+```bash
+$ mkdir -p ~/.local/share/shallow-backup
+$ mv ~/shallow-backup/dotfiles ~/.local/share/shallow-backup/dotfiles
+$ shallow-backup --dots-repo ~/.local/share/shallow-backup/dotfiles
+```
+
+The default is `$XDG_DATA_HOME/shallow-backup/dotfiles` if you set `$XDG_DATA_HOME`.
+
+To go back to full backups, remove `dotfiles_path` from the config with `$ shallow-backup --edit`.
+
 #### Maintain a separate repo for your dotfiles
 
-`shallow-backup` makes this easy! After making your first backup, `cd` into the `dotfiles/` directory and run `$ git init`. Create a `.gitignore`, and a create / set up (link the upstream remote, etc) a new repo on your favorite version control platform. With operations involving the parent `shallow-backup` repo, `shallow-backup` will prompt you interactively to update the nested submodule. After that is taken care of, `shallow-backup` will move on to updating the parent. The `dotfiles` repo will be tracked as a submodule.
+If you only back up dotfiles, [they already have their own repo](#back-up-your-dotfiles). This is for full backups. After making your first backup, `cd` into the `dotfiles/` directory and run `$ git init`. Create a `.gitignore`, and a create / set up (link the upstream remote, etc) a new repo on your favorite version control platform. With operations involving the parent `shallow-backup` repo, `shallow-backup` will prompt you interactively to update the nested submodule. After that is taken care of, `shallow-backup` will move on to updating the parent. The `dotfiles` repo will be tracked as a submodule.
 
 #### Synchronize dotfiles on multiple computers
 
@@ -179,7 +280,11 @@ If your dotfiles are in a separate repo, `--sync-dots` doesn't commit the update
 
 #### Reinstall dotfiles from a backup
 
-1. Clone the backup repo to `~/shallow-backup`. If your dotfiles have [their own repo](#maintain-a-separate-repo-for-your-dotfiles), you can clone just that one, to `~/shallow-backup/dotfiles`.
+If you only back up dotfiles, use [`--bootstrap-dots`](#set-up-another-computer) on a new computer.
+
+If they're part of a full backup:
+
+1. Clone the backup repo to `~/shallow-backup`. If your dotfiles have [their own repo](#maintain-a-separate-repo-for-your-dotfiles) inside it, you can clone just that one, to `~/shallow-backup/dotfiles`.
 2. Copy your config from `dotfiles/.config/shallow-backup.json` in the backup to `~/.config/shallow-backup.json`, or to `$XDG_CONFIG_HOME` if you set it. Check that `backup_path` in it is the directory you cloned to, not the `dotfiles` folder inside it.
 3. Run `$ shallow-backup --reinstall-dots`.
 
@@ -310,6 +415,8 @@ As of `v4.0`, any `.gitignore` changes should be made in the `shallow-backup` co
 ### Output Structure
 
 ---
+
+This is the layout of a full backup. If you only back up dotfiles, the repo has just what's in the `dotfiles` folder here.
 
 ```shell
 shallow-backup/

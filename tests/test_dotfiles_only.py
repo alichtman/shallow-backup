@@ -1,0 +1,399 @@
+import json
+import subprocess
+import sys
+from importlib import import_module
+from types import SimpleNamespace
+
+import pytest
+from click.testing import CliRunner
+
+from .test_cli import snapshot
+
+main = import_module("shallow_backup.__main__")
+
+
+def run(*args, exit_code=0):
+    result = CliRunner().invoke(main.cli, ["--no-splash", *args])
+    assert result.exit_code == exit_code, (result.output, result.exception)
+    return result.output
+
+
+def git(path, *args):
+    return subprocess.run(
+        ["git", "-C", str(path), *args], check=True, capture_output=True, text=True
+    ).stdout
+
+
+@pytest.fixture
+def dots(sandbox):
+    """An existing dotfiles repo, and a home directory with a newer .zshrc."""
+    sandbox.stub("trufflehog")
+    sandbox.stub("pre-commit")
+    repo = sandbox.home / "dotfiles"
+    repo.mkdir()
+    (repo / ".zshrc").write_text("old")
+    (repo / ".linuxrc").write_text("only on linux")
+    (repo / "LICENSE").write_text("license")
+    (repo / ".gitignore").write_text("*.log\n")
+    git(repo, "init", "-q")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "init")
+    (sandbox.home / ".zshrc").write_text("new")
+    sandbox.write_config(dotfiles={".zshrc": {}, ".linuxrc": {}}, config_mapping={})
+    return repo
+
+
+def assert_no_parent(sandbox):
+    assert list(sandbox.backup.iterdir()) == []
+
+
+def test_set_path_only_saves_it(sandbox, dots):
+    run("--dots-repo", str(dots))
+    config = sandbox.read_config()
+    assert config["dotfiles_path"] == "~/dotfiles"
+    assert config["dotfiles-gitignore"][-1] == "*.log"
+    assert git(dots, "status", "--porcelain") == ""
+    assert_no_parent(sandbox)
+
+
+def test_backup_only_replaces_configured_paths(sandbox, dots, answer):
+    run("--dots-repo", str(dots))
+    answer(" No")  # Don't commit
+    run("--backup-dots")
+    assert (dots / ".zshrc").read_text() == "new"
+    assert (dots / "LICENSE").read_text() == "license"
+    assert (dots / ".linuxrc").read_text() == "only on linux"
+    assert "*.log" in (dots / ".gitignore").read_text().splitlines()
+    assert not list(dots.glob(".shallow-backup-*"))
+    assert_no_parent(sandbox)
+
+
+def test_backup_removes_files_deleted_from_a_folder(sandbox, dots, answer):
+    for root, name in ((sandbox.home, "kept"), (dots, "deleted")):
+        (root / ".vim").mkdir()
+        (root / ".vim" / name).write_text("")
+    sandbox.write_config(dotfiles={".vim/kept": {}, ".vim": {}}, config_mapping={})
+    answer(" No")
+    run("--dots-repo", str(dots), "--backup-dots")
+    assert [p.name for p in (dots / ".vim").iterdir()] == ["kept"]
+
+
+def test_backup_of_symlinks_into_the_repo(sandbox, dots, answer):
+    (sandbox.home / ".zshrc").unlink()
+    (sandbox.home / ".zshrc").symlink_to(dots / ".zshrc")
+    (dots / ".vim").mkdir()
+    (dots / ".vim" / "vimrc").write_text("vim")
+    (sandbox.home / ".vim").symlink_to(dots / ".vim")
+    sandbox.write_config(dotfiles={".zshrc": {}, ".vim": {}}, config_mapping={})
+    answer(" No")
+    run("--dots-repo", str(dots), "--backup-dots")
+    assert (dots / ".zshrc").read_text() == "old"
+    assert (dots / ".vim" / "vimrc").read_text() == "vim"
+
+
+def test_dry_run_changes_nothing(sandbox, dots):
+    before = sandbox.config_path.read_text()
+    run("--dots-repo", str(dots), "--backup-dots", "--dry-run")
+    assert sandbox.config_path.read_text() == before
+    assert git(dots, "status", "--porcelain") == ""
+    assert (dots / ".zshrc").read_text() == "old"
+
+
+def test_repo_inside_a_backed_up_folder(sandbox, dots):
+    sandbox.write_config(dotfiles={"dotfiles/..": {}}, config_mapping={})
+    output = run("--dots-repo", str(dots), "--backup-dots", exit_code=1)
+    assert "contains the dotfiles repo" in output
+
+
+def test_new_machine(sandbox, dots):
+    """Clones the repo, uses its config, and keeps dotfiles_path when that gets installed."""
+    in_repo = dots / f":{str(sandbox.config_path)[1:]}"
+    in_repo.parent.mkdir(parents=True)
+    in_repo.write_text(
+        json.dumps(
+            {
+                **sandbox.read_config(),
+                "dotfiles": {".zshrc": {}, str(sandbox.config_path): {}},
+            }
+        )
+    )
+    git(dots, "add", "-A")
+    git(dots, "commit", "-qm", "config")
+    sandbox.config_path.unlink()
+
+    target = sandbox.home / "clone"
+    run("--dots-repo", str(target), "--remote", str(dots), "--reinstall-dots")
+
+    assert (sandbox.home / ".zshrc").read_text() == "old"
+    config = sandbox.read_config()
+    assert config["dotfiles_path"] == "~/clone"
+    assert ".zshrc" in config["dotfiles"] and ".bashrc" not in config["dotfiles"]
+    assert git(target, "status", "--porcelain") == ""
+
+
+def test_failed_clone(sandbox):
+    target = sandbox.home / "clone"
+    missing = str(sandbox.root / "missing")
+    run("--dots-repo", str(target), "--remote", missing, exit_code=1)
+    assert "dotfiles_path" not in sandbox.read_config()
+
+
+def test_missing_repo_is_not_created(sandbox):
+    sandbox.write_config(dotfiles_path="~/nope")
+    assert "doesn't exist" in run("--backup-dots", exit_code=1)
+    assert not (sandbox.home / "nope").exists()
+
+
+def test_new_directory_becomes_a_repo(sandbox, answer):
+    sandbox.stub("trufflehog")
+    sandbox.stub("pre-commit")
+    (sandbox.home / ".zshrc").write_text("new")
+    sandbox.write_config(dotfiles={".zshrc": {}}, config_mapping={})
+    answer(" No", " No")  # Don't set a remote, and don't commit
+    run("--dots-repo", str(sandbox.home / "dots"), "--backup-dots")
+    assert (sandbox.home / "dots" / ".git").is_dir()
+    assert (sandbox.home / "dots" / ".zshrc").read_text() == "new"
+
+
+@pytest.mark.parametrize(
+    "args", [["--backup-packages"], ["--reinstall-fonts"], ["--new-path", "x"]]
+)
+def test_other_backups_are_refused(sandbox, dots, args):
+    run("--dots-repo", str(dots))
+    assert "only manages the dotfiles" in run(*args, exit_code=1)
+
+
+def test_destroy_backup_is_refused(sandbox, dots):
+    run("--dots-repo", str(dots))
+    run("--destroy-backup", exit_code=1)
+    assert dots.is_dir() and sandbox.backup.is_dir()
+
+
+def test_menu(sandbox, dots, answer):
+    run("--dots-repo", str(dots))
+    answer(" Reinstall dotfiles")  # No question about moving the backup path
+    run()
+    assert (sandbox.home / ".zshrc").read_text() == "old"
+
+
+def test_sync(sandbox, dots):
+    run("--dots-repo", str(dots))
+    output = run("--sync-dots", "--dry-run", "--no-ai")
+    assert ".zshrc" in output
+    assert_no_parent(sandbox)
+
+
+DEFAULT = ".local/share/shallow-backup/dotfiles"
+ONLY_DOTFILES = " Just my dotfiles, in their own git repo"
+EXISTING_REPO = " Set up this computer from a dotfiles repo I already have"
+EVERYTHING = " Everything: dotfiles, packages, fonts and app configs"
+
+
+@pytest.fixture
+def first_run(sandbox, monkeypatch):
+    """Nothing backed up yet, in a terminal."""
+    sandbox.stub("trufflehog")
+    sandbox.stub("pre-commit")
+    sandbox.backup.rmdir()
+    (sandbox.home / ".zshrc").write_text("new")
+    sandbox.write_config(dotfiles={".zshrc": {}}, config_mapping={})
+    terminal = SimpleNamespace(isatty=lambda: True)
+    monkeypatch.setattr(main, "sys", SimpleNamespace(stdin=terminal, exit=sys.exit))
+
+
+@pytest.mark.parametrize(("typed", "folder"), [("", DEFAULT), ("~/dots", "dots")])
+def test_first_run_with_only_dotfiles(sandbox, first_run, answer, typed, folder):
+    # Don't set a remote, and don't commit
+    answer(ONLY_DOTFILES, " No", " No", inputs=[typed])
+    run("--backup-dots")
+    assert (sandbox.home / folder / ".zshrc").read_text() == "new"
+    assert sandbox.read_config()["dotfiles_path"] == f"~/{folder}"
+    assert not sandbox.backup.exists()
+
+    answer()  # Only asked once
+    run("--reinstall-dots")
+    answer(" No")
+    run("--backup-dots")
+
+
+def test_first_run_with_everything(sandbox, first_run, answer):
+    answer(EVERYTHING, " No", " No")
+    run("--backup-dots")
+    assert (sandbox.backup / "dotfiles" / ".zshrc").read_text() == "new"
+    assert "dotfiles_path" not in sandbox.read_config()
+
+    answer(" No")  # Only asked to commit
+    run("--backup-dots")
+
+
+def test_first_run_opens_the_dotfiles_menu(sandbox, first_run, answer, monkeypatch):
+    opened = []
+    monkeypatch.setattr(
+        "shallow_backup.dotfiles_only.edit_config", lambda: opened.append(True)
+    )
+    answer(ONLY_DOTFILES, " Edit config", inputs=[""])
+    run()
+    assert opened
+
+
+def test_cancelled_first_run_asks_again(sandbox, first_run, answer):
+    for _ in range(2):
+        answer(None)
+        run("--backup-dots", exit_code=1)
+    assert not sandbox.backup.exists()
+
+
+def test_first_dry_run_does_not_save_the_choice(sandbox, first_run, answer):
+    for _ in range(2):
+        answer(ONLY_DOTFILES, inputs=[""])
+        assert "Would have created" in run("--backup-dots", "--dry-run")
+    assert "dotfiles_path" not in sandbox.read_config()
+    assert not (sandbox.home / DEFAULT).exists()
+    assert not sandbox.backup.exists()
+
+
+def test_version_does_not_ask(sandbox, first_run, answer):
+    answer()
+    run("--version")
+
+
+def test_first_run_in_a_script_does_not_ask(sandbox, first_run, answer, monkeypatch):
+    monkeypatch.setattr(main, "sys", sys)  # CliRunner's stdin isn't a terminal
+    answer(" No", " No")
+    run("--backup-dots")
+    assert (sandbox.backup / "dotfiles" / ".zshrc").exists()
+
+
+@pytest.fixture
+def new_machine(sandbox, dots, monkeypatch):
+    """A default config, and a repo with its own config. The new machine has no .zshrc."""
+    in_repo = dots / f":{str(sandbox.config_path)[1:]}"
+    in_repo.parent.mkdir(parents=True)
+    dotfiles = {".zshrc": {}, str(sandbox.config_path): {}}
+    in_repo.write_text(json.dumps({**sandbox.read_config(), "dotfiles": dotfiles}))
+    git(dots, "add", "-A")
+    git(dots, "commit", "-qm", "config")
+    url = sandbox.root / "remote"
+    dots.rename(url)
+    sandbox.config_path.unlink()
+    (sandbox.home / ".zshrc").unlink()
+    terminal = SimpleNamespace(isatty=lambda: True)
+    monkeypatch.setattr(
+        "shallow_backup.dotfiles_only.sys",
+        SimpleNamespace(stdin=terminal, exit=sys.exit),
+    )
+    return str(url)
+
+
+def test_bootstrap(sandbox, new_machine, answer):
+    answer()
+    run("--bootstrap-dots", new_machine)
+    assert (sandbox.home / ".zshrc").read_text() == "old"
+    assert sandbox.read_config()["dotfiles_path"] == f"~/{DEFAULT}"
+    assert_no_parent(sandbox)
+    run("--bootstrap-dots", new_machine)  # Safe to repeat
+
+
+def test_bootstrap_to_another_directory(sandbox, new_machine, answer):
+    answer()
+    run("--bootstrap-dots", new_machine, "--dots-repo", str(sandbox.home / "dots"))
+    assert (sandbox.home / "dots" / ".zshrc").is_file()
+    assert sandbox.read_config()["dotfiles_path"] == "~/dots"
+
+
+@pytest.mark.parametrize(
+    ("choice", "exit_code", "expected"), [(" Yes", 0, "old"), (" No", 1, "mine")]
+)
+def test_bootstrap_asks_before_replacing(
+    sandbox, new_machine, answer, choice, exit_code, expected
+):
+    (sandbox.home / ".zshrc").write_text("mine")
+    answer(choice)
+    output = run("--bootstrap-dots", new_machine, exit_code=exit_code)
+    assert ".zshrc" in output
+    assert (sandbox.home / ".zshrc").read_text() == expected
+
+
+def test_bootstrap_in_a_script_never_replaces(
+    sandbox, new_machine, answer, monkeypatch
+):
+    monkeypatch.setattr("shallow_backup.dotfiles_only.sys", sys)
+    (sandbox.home / ".zshrc").write_text("mine")
+    answer()
+    run("--bootstrap-dots", new_machine, exit_code=1)
+    assert (sandbox.home / ".zshrc").read_text() == "mine"
+
+
+def test_bootstrap_dry_run(sandbox, new_machine, answer):
+    answer()
+    assert "Would have cloned" in run("--bootstrap-dots", new_machine, "--dry-run")
+    assert not (sandbox.home / DEFAULT).exists()
+
+
+def test_bootstrap_refuses_a_machine_that_is_set_up(sandbox, new_machine):
+    sandbox.write_config(dotfiles={".zshrc": {}})
+    assert "already set up" in run("--bootstrap-dots", new_machine, exit_code=1)
+    assert not (sandbox.home / DEFAULT).exists()
+
+
+def test_bootstrap_refuses_another_directory(sandbox, new_machine):
+    (sandbox.home / DEFAULT).mkdir(parents=True)
+    (sandbox.home / DEFAULT / "file").write_text("")
+    assert "isn't a clone" in run("--bootstrap-dots", new_machine, exit_code=1)
+    assert "dotfiles_path" not in sandbox.read_config()
+
+
+def test_default_path_uses_xdg_data_home(sandbox, new_machine, answer, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(sandbox.home / "data"))
+    answer()
+    run("--bootstrap-dots", new_machine)
+    assert sandbox.read_config()["dotfiles_path"] == "~/data/shallow-backup/dotfiles"
+
+
+@pytest.mark.parametrize("args", [[], ["--backup-dots"]])
+def test_first_run_can_bootstrap(sandbox, new_machine, answer, monkeypatch, args):
+    """Even with --backup-dots, it installs the repo instead of overwriting it."""
+    terminal = SimpleNamespace(isatty=lambda: True)
+    monkeypatch.setattr(main, "sys", SimpleNamespace(stdin=terminal, exit=sys.exit))
+    sandbox.backup.rmdir()
+    answer(EXISTING_REPO, inputs=["", new_machine, "~/dots"])  # Asks again for the URL
+    run(*args)
+    assert (sandbox.home / ".zshrc").read_text() == "old"
+    assert sandbox.read_config()["dotfiles_path"] == "~/dots"
+    assert git(sandbox.home / "dots", "status", "--porcelain") == ""
+    assert not (sandbox.home / "shallow-backup").exists()
+
+
+@pytest.mark.parametrize(
+    ("args", "choice"),
+    [
+        (["--backup-dots"], None),
+        (["--backup-all", "--remote", "url"], None),
+        (["--reinstall-dots"], None),
+        (["--dots-repo", "elsewhere"], None),
+        (["--destroy-backup"], None),
+        ([], " Back up dotfiles"),
+        ([], " Reinstall dotfiles"),
+        ([], " Add path to config"),
+        ([], " Remove path from config"),
+        ([], " Edit config"),
+    ],
+)
+def test_dry_run_changes_no_files(sandbox, dots, answer, args, choice):
+    """Nothing mocked but the menu. Any other prompt fails the test."""
+    run("--dots-repo", str(dots))
+    answer(*[choice] if choice else [])
+    before = snapshot(sandbox.root)
+    run("--dry-run", *args, exit_code=int("--destroy-backup" in args))
+    assert snapshot(sandbox.root) == before
+    assert sandbox.calls() == []
+
+
+def test_dry_run_does_not_use_the_config_in_the_repo(sandbox, new_machine):
+    clone = sandbox.home / "clone"
+    git(sandbox.root, "clone", "-q", new_machine, str(clone))
+    run("--version")  # Creates the default config
+    before = snapshot(sandbox.root)
+    output = run("--dots-repo", str(clone), "--reinstall-dots", "--dry-run")
+    assert "Would have used the config" in output
+    assert snapshot(sandbox.root) == before

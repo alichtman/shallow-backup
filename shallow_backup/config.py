@@ -21,6 +21,8 @@ class ConfigKeys:
     """Names of the keys in the config file."""
 
     BACKUP_PATH = "backup_path"
+    # Turns on dotfiles-only mode. BACKUP_PATH is ignored if this is set.
+    DOTFILES_PATH = "dotfiles_path"
     DOTFILES = "dotfiles"
     # Options of each path in DOTFILES
     BACKUP_CONDITION = "backup_condition"
@@ -41,6 +43,14 @@ def get_xdg_config_path() -> str:
         or environ.get("XDG_CONFIG_HOME")
         or path.join(path.expanduser("~"), ".config")
     )
+
+
+def get_default_dotfiles_path() -> str:
+    """Where a dotfiles repo goes by default: in $XDG_DATA_HOME, or ~/.local/share if it isn't set."""
+    data_home = environ.get("XDG_DATA_HOME") or path.join(
+        path.expanduser("~"), ".local", "share"
+    )
+    return path.join(data_home, "shallow-backup", "dotfiles")
 
 
 @lru_cache(maxsize=1)
