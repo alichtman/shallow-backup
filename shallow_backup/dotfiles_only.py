@@ -134,7 +134,8 @@ def load_repo_config(repo_config_path: str) -> dict | None:
         print_red_bold(Messages.INVALID_CONFIG_SYNTAX.format(path=repo_config_path))
         return None
     if (
-        ConfigKeys.LOWEST_SUPPORTED_VERSION not in config
+        not isinstance(config, dict)
+        or ConfigKeys.LOWEST_SUPPORTED_VERSION not in config
         or ConfigKeys.DOTFILES not in config
     ):
         print_red_bold(Messages.REPO_CONFIG_NOT_SUPPORTED.format(path=repo_config_path))
@@ -153,11 +154,12 @@ def save_repo_config(repo_config_path: str, config: dict) -> None:
         shutil.copyfile(repo_config_path, get_config_path())
 
 
-def use_repo_config(repo_config_path: str, dry_run: bool) -> None:
+def use_repo_config(dotfiles_path: str, dry_run: bool) -> None:
     """
     Replace the config with the repo's. If it isn't the default config, save a copy, and ask
     whether to keep the dotfiles that are only in this one.
     """
+    repo_config_path = os.path.join(dotfiles_path, config_repo_path())
     repo_config = load_repo_config(repo_config_path)
     if repo_config is None:
         sys.exit(1)
@@ -201,6 +203,11 @@ def use_repo_config(repo_config_path: str, dry_run: bool) -> None:
         print_path_yellow(Messages.SAVED_OLD_CONFIG, old_config_path)
 
     print_path_blue(Messages.USING_REPO_CONFIG, repo_config_path)
+    # An older record would make merge_repo_config() drop what was kept above, if it has been
+    # in the repo's config before.
+    record_matching_files(
+        dotfiles_path, os.path.expanduser("~"), merged=(config_repo_path(),)
+    )
     save_repo_config(repo_config_path, repo_config)
 
 
@@ -239,7 +246,7 @@ def set_dotfiles_path(
     if os.path.isfile(repo_config) and (
         replace_config or get_config() == get_default_config()
     ):
-        use_repo_config(repo_config, dry_run)
+        use_repo_config(dotfiles_path, dry_run)
 
     if dry_run:
         return dotfiles_path
@@ -435,6 +442,8 @@ def merge_repo_config(dotfiles_path: str) -> bool:
     :return: False if the repo's config can't be used.
     """
     repo_config_path = os.path.join(dotfiles_path, config_repo_path())
+    if not os.path.isfile(repo_config_path):
+        return False  # It's in the config with another spelling of its path
     merged = load_repo_config(repo_config_path)
     if merged is None:
         return False

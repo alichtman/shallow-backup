@@ -7,6 +7,9 @@ from types import SimpleNamespace
 import pytest
 from click.testing import CliRunner
 
+from shallow_backup.config import get_config_path
+from shallow_backup.sync import last_synced_config, record_matching_files
+
 from .test_cli import snapshot
 
 main = import_module("shallow_backup.__main__")
@@ -17,6 +20,10 @@ def run(*args, exit_code=0):
     result = CliRunner().invoke(main.cli, ["--no-splash", *args])
     assert result.exit_code == exit_code, (result.output, result.exception)
     return result.output
+
+
+def raise_interrupt(*_):
+    raise KeyboardInterrupt
 
 
 def git(path, *args):
@@ -567,6 +574,26 @@ def test_restore_continues_after_files_that_cannot_be_installed(
     assert ".mine" in sandbox.read_config()["dotfiles"]
 
 
+def test_reinstall_with_the_absolute_path_of_the_config(
+    sandbox, dots, answer, monkeypatch
+):
+    config_path = sandbox.home / "shallow-backup.json"
+    sandbox.config_path.rename(config_path)
+    monkeypatch.setenv("SHALLOW_BACKUP_TEST_CONFIG_PATH", str(config_path))
+    get_config_path.cache_clear()
+    config = json.loads(config_path.read_text())
+    config["dotfiles"][str(config_path)] = {}
+    config["dotfiles_path"] = str(dots)
+    config_path.write_text(json.dumps(config))
+    in_repo = dots / f":{str(config_path)[1:]}"
+    in_repo.parent.mkdir(parents=True)
+    in_repo.write_text("{}")
+    answer()
+    run("--reinstall-dots")
+    assert (sandbox.home / ".zshrc").read_text() == "old"
+    assert json.loads(config_path.read_text()) == config
+
+
 @pytest.mark.parametrize("missing", ["lowest_supported_version", "dotfiles"])
 @pytest.mark.parametrize("dry_run", [[], ["--dry-run"]])
 def test_restore_refuses_an_old_config_in_the_repo(
@@ -614,6 +641,49 @@ def test_restore_keeps_the_rules_of_a_full_backup(
         if rule not in before and rule != "*.log"  # From the repo's .gitignore
     ]
     assert added == ([] if nested_repo else [".app/token", "/.netrc", "*.key"])
+
+
+@pytest.mark.parametrize("committed", [True, False])
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_restore_keeps_what_was_in_the_repo_before(
+    sandbox, new_machine, repo_config, answer, monkeypatch, committed, interrupted
+):
+    """The repo has a record from when it was part of a full backup on this machine."""
+    repo = sandbox.root / "remote"
+
+    def remove(config):
+        config["dotfiles"].pop(".mine")
+        config["dotfiles-gitignore"].remove(".app/token")
+
+    (sandbox.home / ".mine").write_text("mine")
+    repo_config(
+        lambda config: (
+            config["dotfiles"].update({".mine": {}}),
+            config["dotfiles-gitignore"].append(".app/token"),
+        )
+    )
+    in_repo = repo / f":{str(sandbox.config_path)[1:]}"
+    sandbox.config_path.write_text(in_repo.read_text())
+    record_matching_files(str(repo), str(sandbox.home))
+    assert ".mine" in last_synced_config(str(repo))["dotfiles"]
+    if committed:
+        repo_config(remove)
+    else:
+        config = json.loads(in_repo.read_text())
+        remove(config)
+        in_repo.write_text(json.dumps(config))
+
+    if interrupted:
+        with monkeypatch.context() as patch:
+            patch.setattr(reinstall_module, "copy", raise_interrupt)
+            answer(KEEP)
+            run("--restore-dots-from-repo", str(repo), exit_code=1)
+        answer(" No")
+    else:
+        answer(KEEP, " No")
+    run("--restore-dots-from-repo", str(repo))
+    assert ".mine" in sandbox.read_config()["dotfiles"]
+    assert ".app/token" in sandbox.read_config()["dotfiles-gitignore"]
 
 
 def test_restore_again_removes_what_was_removed_from_the_repo(

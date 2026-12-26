@@ -662,7 +662,7 @@ def last_synced_config(dotfiles_path: str) -> dict:
     """The config in the repo when this machine last used it, or {} if there's no record."""
     try:
         repo = DotfilesRepo(dotfiles_path)
-        file = repo.synced_tree().get(repo.prefix + config_repo_path())
+        file = repo.synced_tree().get(config_repo_path())
         return json.loads(repo.read(file)) if file else {}
     except (SyncError, OSError, json.JSONDecodeError):
         return {}
@@ -677,7 +677,8 @@ def record_matching_files(
     Remember every installed file that is identical to the repo's. Call this after a backup
     or reinstall, so that the next --sync-dots knows where this machine left off. Files that
     differ keep their previous record.
-    :param merged: Files that differ, but have the repo's version merged into them.
+    :param merged: Files that differ, but have the repo's version merged into them. The file in
+                   the repo's folder is recorded, even if it isn't committed.
     """
     try:
         repo = DotfilesRepo(dotfiles_path)
@@ -686,7 +687,8 @@ def record_matching_files(
         here = read_machine(repo, entries, home, set(head), []).files
         synced = repo.synced_tree()
         synced.update({p: f for p, f in here.items() if head.get(p) == f})
-        synced.update({p: head[p] for p in merged if p in head})
+        oids = repo.store_files([os.path.join(dotfiles_path, path) for path in merged])
+        synced.update({p: File("100644", oid) for p, oid in zip(merged, oids)})
         record_sync(repo, synced)
     except (SyncError, OSError) as err:
         print_yellow_bold(Messages.SYNC_NOT_RECORDED.format(error=err))
