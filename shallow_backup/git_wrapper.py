@@ -265,7 +265,7 @@ def commit_and_push_without_asking(repo: git.Repo, push: bool) -> bool:
         print_yellow_bold(Messages.COMMITTING)
         commit = ["git", "commit", "-m", Messages.AUTO_COMMIT_MESSAGE]
         if subprocess.run(commit, cwd=repo.working_dir, check=False).returncode != 0:
-            print_red_bold(Messages.COMMIT_FAILED)
+            print_red_bold(Messages.AUTO_COMMIT_FAILED)
             return False
         print_yellow_bold(Messages.COMMIT_SUCCEEDED)
     else:

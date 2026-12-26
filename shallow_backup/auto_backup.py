@@ -45,8 +45,21 @@ PROGRAMS = (
     "port",
 )
 SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
-# These decide which config and backup are used
-LOCATION_VARIABLES = ("SHALLOW_BACKUP_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME")
+# Cron doesn't have the variables from the user's shell. These are where shallow-backup, and
+# the programs that it runs, look for their files.
+VARIABLES = (
+    "SHALLOW_BACKUP_CONFIG_DIR",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_CACHE_HOME",
+    # To sign commits
+    "GNUPGHOME",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_SSH_COMMAND",
+    "CARGO_HOME",
+    "GEM_HOME",
+    "NPM_CONFIG_USERCONFIG",
+)
 
 
 class AutoBackupError(Exception):
@@ -104,7 +117,7 @@ def cron_path() -> str:
 def cron_line(interval: str) -> str:
     """The line in the crontab that runs --auto-backup."""
     variables = {"PATH": cron_path()}
-    variables.update((v, os.environ[v]) for v in LOCATION_VARIABLES if os.getenv(v))
+    variables.update((v, os.environ[v]) for v in VARIABLES if os.getenv(v))
     executable = which("shallow-backup")
     program = (
         quote(os.path.abspath(executable))

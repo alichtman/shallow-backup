@@ -240,7 +240,7 @@ Make your first backup yourself, so that you can check what's in it. Then add th
 $ shallow-backup --update-schedule
 ```
 
-This adds a line to your crontab, and doesn't change the rest of it. Run it again whenever you change the interval, or move or reinstall `shallow-backup`. To stop automatic backups, remove `auto-backups` from the config and run it again. If your computers share the config, run it on each one that should back up automatically.
+This adds a line to your crontab, and doesn't change the rest of it. The line includes your `PATH` and variables like `GNUPGHOME`, because cron doesn't have the ones from your shell. Run it again whenever you change those or the interval, or move `shallow-backup`. To stop automatic backups, remove `auto-backups` from the config and run it again. If your computers share the config, run it on each one that should back up automatically.
 
 An automatic backup includes everything that `--backup-all` does. It commits without asking, so nobody checks for secrets that `trufflehog` doesn't find. Think about that before you turn on `auto-push-to-remote`, especially if the repo is public.
 

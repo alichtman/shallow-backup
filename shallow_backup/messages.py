@@ -276,6 +276,10 @@ class Messages:
         "ERROR: Not backing up, because that would revert newer versions in the repo: "
         "{files}\nRun --sync-dots to merge them."
     )
+    AUTO_COMMIT_FAILED = (
+        "ERROR: Couldn't commit the backup. git's output has the reason. It's usually "
+        "that trufflehog found a secret, or that the commit couldn't be signed."
+    )
     AUTO_COMMIT_MESSAGE = "Automatic backup"
     AUTO_PUSH_NO_REMOTE = "ERROR: Can't push the backup, because it has no remote."
     KEEPING_PRE_COMMIT_CONFIG = "Not updating it in an automatic backup."

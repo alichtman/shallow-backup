@@ -98,6 +98,18 @@ def test_the_scheduled_command_runs(sandbox, crontab, monkeypatch):
     assert result.stdout == f"/a 100%/b|--auto-backup|{sandbox.bin}/trufflehog\n"
 
 
+def test_schedule_includes_variables_that_programs_need(sandbox, crontab, monkeypatch):
+    monkeypatch.setenv("GNUPGHOME", "/keys")
+    monkeypatch.delenv("CARGO_HOME", raising=False)
+    monkeypatch.setenv("SECRET_TOKEN", "secret")
+    configure(sandbox, **{"auto-backups": {"interval": "@daily"}})
+    run("--update-schedule")
+    line = crontab.read_text()
+    assert " GNUPGHOME=/keys " in line
+    assert "CARGO_HOME" not in line
+    assert "SECRET_TOKEN" not in line
+
+
 def test_cron_path_leaves_out_unneeded_directories(sandbox, monkeypatch):
     unneeded = [f"/unneeded/{number}" * 5 for number in range(50)]
     path = [*unneeded, str(sandbox.bin), "/usr/bin", "/bin"]
@@ -236,7 +248,7 @@ def test_failed_commit(backup):
     hook.write_text("#!/bin/sh\nexit 1\n")
     hook.chmod(0o755)
     (backup.home / ".zshrc").write_text("secret")
-    run("--auto-backup", exit_code=1)
+    assert "Couldn't commit" in run("--auto-backup", exit_code=1)
     assert pushed(backup) == "1"
     hook.unlink()
     (backup.home / ".zshrc").write_text("2")
