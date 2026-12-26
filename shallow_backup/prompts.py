@@ -208,6 +208,25 @@ def first_run_prompt() -> tuple[str | None, str | None]:
     return None, None
 
 
+def keep_dotfiles_prompt() -> bool | None:
+    """
+    Ask whether to keep backing up the dotfiles that aren't in the repo's config.
+    :return: None to stop.
+    """
+    keep = " Use the repo's config, and keep backing these up too"
+    only_repo = " Use only the repo's config"
+    answers = inquirer.prompt(
+        [
+            inquirer.List(
+                "choice",
+                message=Fore.GREEN + Style.BRIGHT + Messages.CHOOSE_CONFIG + Fore.BLUE,
+                choices=[keep, only_repo, " Stop"],
+            )
+        ]
+    )
+    return {keep: True, only_repo: False}.get(answers["choice"]) if answers else None
+
+
 def action_prompt(choices: list[str]) -> str:
     """
     Prompt user for an action.

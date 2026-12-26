@@ -422,9 +422,96 @@ def test_restore_dry_run(sandbox, new_machine, answer):
     assert not (sandbox.home / DEFAULT).exists()
 
 
-def test_restore_refuses_a_machine_that_is_set_up(sandbox, new_machine):
+KEEP = " Use the repo's config, and keep backing these up too"
+ONLY_REPO = " Use only the repo's config"
+
+
+@pytest.fixture
+def machine_with_config(sandbox, new_machine):
+    """A machine that backs up a dotfile that isn't in the repo's config."""
+    (sandbox.home / ".mine").write_text("mine")
+    sandbox.write_config(
+        dotfiles={".zshrc": {}, ".mine": {}, ".gone": {}},
+        **{"dotfiles-gitignore": [".mine-secret"]},
+    )
+    return new_machine
+
+
+@pytest.mark.parametrize(("choice", "kept"), [(KEEP, True), (ONLY_REPO, False)])
+def test_restore_with_an_existing_config(
+    sandbox, machine_with_config, answer, choice, kept
+):
+    old_config = sandbox.config_path.read_text()
+    answer(choice)
+    output = run("--restore-dots-from-repo", machine_with_config)
+    assert "~/.mine" in output
+    assert ".gone" not in output  # It isn't on this machine
+    config = sandbox.read_config()
+    assert (".mine" in config["dotfiles"]) == kept
+    assert (".mine-secret" in config["dotfiles-gitignore"]) == kept
+    assert str(sandbox.config_path) in config["dotfiles"]
+    assert config["dotfiles_path"] == f"~/{DEFAULT}"
+    assert (sandbox.home / ".zshrc").read_text() == "old"
+    assert (sandbox.home / ".mine").read_text() == "mine"
+    assert sandbox.config_path.with_name("shallow-backup.json.bak").read_text() == (
+        old_config
+    )
+
+    answer()
+    run("--restore-dots-from-repo", machine_with_config)  # Safe to repeat
+    assert sandbox.read_config() == config
+
+
+def test_restore_then_sync_shares_the_kept_dotfiles(
+    sandbox, machine_with_config, answer
+):
+    answer(KEEP)
+    run("--restore-dots-from-repo", machine_with_config)
+    output = run("--sync-dots", "--dry-run")
+    from_machine = output.split("From this machine")[1]
+    assert sandbox.config_path.name in from_machine
+    assert ".mine" in from_machine
+    assert "From the repo" not in output
+
+
+@pytest.mark.parametrize("args", [[], ["--dry-run"]])
+def test_restore_can_stop_before_changing_the_config(
+    sandbox, machine_with_config, answer, args
+):
+    git(sandbox.home, "clone", "-q", machine_with_config, DEFAULT)
+    old_config = sandbox.config_path.read_text()
+    answer(*([] if args else [" Stop"]))
+    output = run(
+        "--restore-dots-from-repo", machine_with_config, *args, exit_code=not args
+    )
+    assert "~/.mine" in output
+    assert sandbox.config_path.read_text() == old_config
+    assert not (sandbox.home / ".zshrc").exists()
+
+
+def test_restore_in_a_script_never_drops_dotfiles(
+    sandbox, machine_with_config, answer, monkeypatch
+):
+    monkeypatch.setattr("shallow_backup.dotfiles_only.sys", sys)
+    old_config = sandbox.config_path.read_text()
+    answer()
+    run("--restore-dots-from-repo", machine_with_config, exit_code=1)
+    assert sandbox.config_path.read_text() == old_config
+
+
+def test_restore_does_not_ask_if_the_repo_has_every_dotfile(
+    sandbox, new_machine, answer, monkeypatch
+):
+    monkeypatch.setattr("shallow_backup.dotfiles_only.sys", sys)
     sandbox.write_config(dotfiles={".zshrc": {}})
-    assert "already set up" in run("--restore-dots-from-repo", new_machine, exit_code=1)
+    answer()
+    run("--restore-dots-from-repo", new_machine)
+    assert (sandbox.home / ".zshrc").read_text() == "old"
+
+
+def test_restore_refuses_a_machine_with_another_dotfiles_repo(sandbox, new_machine):
+    sandbox.write_config(dotfiles_path="~/other")
+    assert "already uses" in run("--restore-dots-from-repo", new_machine, exit_code=1)
     assert not (sandbox.home / DEFAULT).exists()
 
 

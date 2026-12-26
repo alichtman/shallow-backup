@@ -35,6 +35,7 @@ I use it to manage [my dotfiles](https://github.com/alichtman/dotfiles).
   - [Synchronize dotfiles on multiple computers](#synchronize-dotfiles-on-multiple-computers)
   - [Different dotfiles on macOS and Linux](#different-dotfiles-on-macos-and-linux)
   - [Keep a file out of the repo](#keep-a-file-out-of-the-repo)
+  - [Combine this computer's dotfiles with your repo](#combine-this-computers-dotfiles-with-your-repo)
   - [Move from a full backup to a dotfiles repo](#move-from-a-full-backup-to-a-dotfiles-repo)
 - [Full backups](#full-backups)
   - [Keep your dotfiles in a separate repo](#keep-your-dotfiles-in-a-separate-repo)
@@ -219,6 +220,21 @@ To back up a folder without everything in it, add a rule to `dotfiles-gitignore`
 ```
 
 If the file was committed before, also run `$ git rm --cached <file>` in the dotfiles repo. It will still be in the repo's history.
+
+#### Combine this computer's dotfiles with your repo
+
+If you already back up dotfiles on a computer, you can still set it up from your repo:
+
+```bash
+$ shallow-backup --restore-dots-from-repo <url of your dotfiles repo>
+$ shallow-backup --sync-dots
+```
+
+The first command uses the config in the repo. If this computer backs up dotfiles that aren't in it, it lists them and asks if you want to keep them. The old config is saved next to the new one, as `shallow-backup.json.bak`. It also asks before replacing any files that are different.
+
+The second command adds the dotfiles you kept to the repo, so that your other computers get them too.
+
+If you'd rather keep this computer's version of some files, say no to replacing them, and then run `--sync-dots`. The first sync has to guess which side is newer, so look at the changes before you commit them.
 
 #### Move from a full backup to a dotfiles repo
 

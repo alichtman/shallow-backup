@@ -117,18 +117,23 @@ class Messages:
     USING_REPO_CONFIG = "Using the config from:"
     DRY_RUN_REPO_CONFIG = "Dry run: Would have used the config from:"
     ALREADY_SET_UP = (
-        "ERROR: This machine is already set up: {config_path}\n"
-        "Use --sync-dots to merge dotfiles, or --dots-repo to change the repo. To start "
-        "over with the config in your dotfiles repo, run --delete-config first."
+        "ERROR: This computer already uses the dotfiles repo in {path}\n"
+        "Use --sync-dots to merge dotfiles, or --dots-repo to change the repo."
     )
+    DOTFILES_ONLY_HERE = (
+        "This computer also backs up these, which aren't in the repo's config:"
+    )
+    CHOOSE_CONFIG = "What should this computer back up?"
+    CONFIG_NOT_CHANGED = "The config on this computer wasn't changed."
+    SAVED_OLD_CONFIG = "Saved the old config to:"
     NOT_A_GIT_REPO = "ERROR: {path} isn't a git repo."
     NOT_A_CLONE = (
         "ERROR: {path} already exists, and isn't a clone of {url}\n"
         "Choose another directory with --dots-repo."
     )
     NO_CONFIG_IN_REPO = (
-        "There's no shallow-backup config in this repo, so only the default dotfiles "
-        "will be installed."
+        "There's no shallow-backup config in this repo, so only the dotfiles in "
+        "this computer's config will be installed."
     )
     FILES_DIFFERENT_FROM_REPO = "These files are different from the ones in the repo:"
     CONFIRM_REPLACE_FILES = "Replace them with the repo's?"
