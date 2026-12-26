@@ -7,6 +7,7 @@ import sys
 import tempfile
 import traceback
 from difflib import unified_diff
+from hashlib import sha256
 from pathlib import Path
 from shutil import move, which
 from typing import NamedTuple
@@ -34,6 +35,28 @@ from .utils import safe_mkdir
 SYNCED_REF = "refs/shallow-backup/synced"
 PRE_SYNC_REF = "refs/shallow-backup/pre-sync"
 FAILED_MERGE_REF = "refs/shallow-backup/failed-merge"
+
+# Also blocks secrets that trufflehog can't verify, like private keys, or any if it's offline.
+# If this changes, add the checksum of the old version to OLD_HOOK_CONFIGS.
+HOOK_CONFIG = """repos:
+  - repo: local
+    hooks:
+      - id: trufflehog
+        name: TruffleHog
+        description: Detect secrets in your data.
+        entry: bash -c 'trufflehog git file://. --since-commit HEAD --fail --fail-on-scan-errors --no-update'
+        language: system
+        stages: ["pre-commit", "pre-push"]
+"""
+# SHA-256 of the earlier versions, without whitespace around them. Users haven't changed these
+# files, so they can be updated without asking.
+OLD_HOOK_CONFIGS = {
+    "e8e3e1e2d92c33da064f0e12f093e68710a0511e61da155eec9d6e7b52c9254d",
+    "12e84eaacb2af5bfaa8a21d5d288c9709b7681ff7874ada77b9f3083c33e1e3d",
+    "5f8b494bea21536f6bf5d7cbba244834a17bb2bdd8721d148901ce9b96526adc",
+    "7c41ae9c34bbf8eadd42776a4ba4e6b6afd88a203bef7e4ac42c755c402ba18b",
+}
+
 
 ###########
 # FUNCTIONS
@@ -147,23 +170,13 @@ def git_add_all_and_print_status(repo: git.Repo):
 def install_trufflehog_git_hook(repo: git.Repo, ask: bool = True):
     """
     Make sure trufflehog and pre-commit are installed and on the PATH. Then register a pre-commit hook for the repo.
-    :param ask: Offer to update an outdated pre-commit config. Otherwise, keep it.
+    An older version of the hook is updated.
+    :param ask: If the user changed the pre-commit config, offer to replace it. Otherwise, keep it.
     """
-
-    trufflehog_hook_text = """repos:
-  - repo: local
-    hooks:
-      - id: trufflehog
-        name: TruffleHog
-        description: Detect secrets in your data.
-        entry: bash -c 'trufflehog git file://. --since-commit HEAD --fail --only-verified --no-update'
-        language: system
-        stages: ["pre-commit", "pre-push"]
-"""
 
     def update_precommit_file():
         with open(precommit_file, "w+") as f:
-            f.write(trufflehog_hook_text)
+            f.write(HOOK_CONFIG)
 
     if not which("trufflehog"):
         print_red_bold(Messages.TRUFFLEHOG_NOT_INSTALLED)
@@ -179,10 +192,14 @@ def install_trufflehog_git_hook(repo: git.Repo, ask: bool = True):
     else:
         # TODO: Add an update check opt out config option
         current_precommit_file_contents = precommit_file.read_text()
-        if current_precommit_file_contents != trufflehog_hook_text:
+        checksum = sha256(current_precommit_file_contents.strip().encode()).hexdigest()
+        if checksum in OLD_HOOK_CONFIGS:
+            print_yellow_bold(Messages.UPDATING_PRE_COMMIT_CONFIG)
+            update_precommit_file()
+        elif current_precommit_file_contents != HOOK_CONFIG:
             diff = unified_diff(
                 current_precommit_file_contents.splitlines(),
-                trufflehog_hook_text.splitlines(),
+                HOOK_CONFIG.splitlines(),
                 lineterm="",
             )
 

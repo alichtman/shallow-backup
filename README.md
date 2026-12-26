@@ -489,7 +489,8 @@ Each backup writes `.gitignore` from the config, so make changes there instead o
 ---
 
 - Dotfiles can contain API keys and passwords. If you back up to a public repo, look at every file to make sure you want it to be public.
-- `trufflehog` scans every commit and stops it if it finds a secret. No scan finds everything.
+- `trufflehog` scans every commit, and stops it if it finds anything that looks like a secret, even if it can't check whether it works. If it's a false alarm, add a `trufflehog:ignore` comment to that line. No scan finds everything, and plain passwords are often missed.
+- The scan is set up in `.pre-commit-config.yaml` in the backup. `shallow-backup` keeps that file up to date, unless you change it. Then it asks first, and automatic backups leave it alone.
 - `.ssh/` and `.pypirc` are copied, but [`.gitignore`](#gitignore) keeps them out of commits. To commit them anyway, remove them from `root-gitignore` and `dotfiles-gitignore` in the config.
 - Anyone who can write to your config can run code as you, through [conditions](#conditional-backup-and-reinstallation). Be careful running `shallow-backup` with elevated privileges.
 

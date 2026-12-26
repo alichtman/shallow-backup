@@ -229,7 +229,8 @@ class Messages:
     COMMIT_FAILED = (
         "Failed to make a commit. The two most likely reasons for this are:\n"
         "\t1. No commit message was provided.\n"
-        "\t2. trufflehog detected secrets in the commit.\n"
+        "\t2. trufflehog found something that looks like a secret. If it isn't one, add "
+        "a trufflehog:ignore comment to its line.\n"
         "Please resolve ths issue and try again."
     )
     COMMIT_SUCCEEDED = "Successful commit."
@@ -278,11 +279,12 @@ class Messages:
     )
     AUTO_COMMIT_FAILED = (
         "ERROR: Couldn't commit the backup. git's output has the reason. It's usually "
-        "that trufflehog found a secret, or that the commit couldn't be signed."
+        "that the commit couldn't be signed, or that trufflehog found something that "
+        "looks like a secret. If it isn't one, add a trufflehog:ignore comment to its line."
     )
     AUTO_COMMIT_MESSAGE = "Automatic backup"
     AUTO_PUSH_NO_REMOTE = "ERROR: Can't push the backup, because it has no remote."
-    KEEPING_PRE_COMMIT_CONFIG = "Not updating it in an automatic backup."
+    KEEPING_PRE_COMMIT_CONFIG = "Keeping your changes to it."
     CRON_COMMAND_INVALID = (
         "ERROR: The command is too long for a crontab, or has a line break in it:\n"
         "{command}"
