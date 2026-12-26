@@ -285,6 +285,11 @@ class Messages:
         f"will have to manually remediate this issue (likely by renaming or moving {Style.NORMAL}"
         f"{{dest_parent}}{Style.BRIGHT}){Style.NORMAL}{Style.RESET_ALL}"
     )
+    DEST_IS_A_DIRECTORY = (
+        f"{Fore.RED}{Style.BRIGHT}ERROR: {Style.NORMAL}{{dest}}{Style.BRIGHT} is a "
+        "directory, but it's a file in the backup, so it wasn't reinstalled. Rename or "
+        f"move the directory, then reinstall again.{Style.RESET_ALL}"
+    )
     REINSTALL_ERROR = "ERROR: {error}"
     MANUAL_RESOLUTION_NEEDED = "\nSome errors which require manual resolution detected."
     PERMISSION_ERRORS = (

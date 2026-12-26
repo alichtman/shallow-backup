@@ -108,6 +108,12 @@ def reinstall_dotfiles(
             reinstallation_error_count += 1
             continue
 
+        # copy() would put the file inside the directory
+        if dot_dest.is_dir():
+            print(Messages.DEST_IS_A_DIRECTORY.format(dest=dot_dest))
+            reinstallation_error_count += 1
+            continue
+
         try:
             safe_mkdir(dot_dest.parent)
             copy(dot_source, dot_dest)
