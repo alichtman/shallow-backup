@@ -13,7 +13,6 @@ from shallow_backup.git_wrapper import (
     git_set_remote,
     handle_separate_git_dir_in_dotfiles,
     install_trufflehog_git_hook,
-    move_git_repo,
     safe_git_init,
 )
 
@@ -229,23 +228,6 @@ def test_dirty_nested_dotfiles_repo(sandbox, repo, answer, choices, commits):
     answer(*choices)
     handle_separate_git_dir_in_dotfiles(sandbox.backup)
     assert commit_count(repo) == commits
-
-
-@pytest.mark.parametrize("existing", [".git", ".gitignore"])
-def test_move_git_repo_refuses_to_overwrite(sandbox, repo, existing):
-    dest = sandbox.root / "dest"
-    dest.mkdir()
-    (dest / existing).write_text("existing")
-    with pytest.raises(SystemExit) as error:
-        move_git_repo(str(sandbox.backup), str(dest))
-    assert error.value.code == 1
-    assert (dest / existing).read_text() == "existing"
-    assert (sandbox.backup / ".git").is_dir()
-
-
-def test_move_git_repo_without_a_repo(sandbox):
-    move_git_repo(str(sandbox.home), str(sandbox.backup))
-    assert list(sandbox.backup.iterdir()) == []
 
 
 OLD_HOOK_CONFIG = """repos:

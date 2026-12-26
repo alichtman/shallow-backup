@@ -9,7 +9,7 @@ import traceback
 from difflib import unified_diff
 from hashlib import sha256
 from pathlib import Path
-from shutil import move, which
+from shutil import which
 from typing import NamedTuple
 
 import git
@@ -19,10 +19,8 @@ from git import GitCommandError
 from .config import ConfigKeys, get_config
 from .messages import Messages
 from .printing import (
-    print_blue_bold,
     print_error_report_github_issue_and_exit,
     print_green_bold,
-    print_path_red,
     print_path_yellow,
     print_red_bold,
     print_yellow,
@@ -306,36 +304,6 @@ def commit_and_push_without_asking(repo: git.Repo, push: bool) -> bool:
         print_red_bold(Messages.PUSH_FAILED)
         return False
     return True
-
-
-def move_git_repo(source_path, dest_path):
-    """
-    Moves git folder and .gitignore to the new backup directory.
-    Exits if there is already a git repo in the directory.
-    """
-    dest_git_dir = os.path.join(dest_path, ".git")
-    dest_git_ignore = os.path.join(dest_path, ".gitignore")
-    git_exists = os.path.exists(dest_git_dir)
-    gitignore_exists = os.path.exists(dest_git_ignore)
-
-    if git_exists or gitignore_exists:
-        print_red_bold(Messages.GIT_REPO_EVIDENCE)
-        if git_exists:
-            print_path_red(Messages.GIT_REPO_EXISTS, dest_git_dir)
-        if gitignore_exists:
-            print_path_red(Messages.GITIGNORE_EXISTS, dest_git_ignore)
-        print_red_bold(Messages.NOT_OVERWRITING_USER_DATA)
-        sys.exit(1)
-
-    git_dir = os.path.join(source_path, ".git")
-    git_ignore_file = os.path.join(source_path, ".gitignore")
-
-    try:
-        move(git_dir, dest_path)
-        move(git_ignore_file, dest_path)
-        print_blue_bold(Messages.MOVING_GIT_REPO)
-    except FileNotFoundError:
-        pass
 
 
 class SyncError(Exception):
