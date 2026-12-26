@@ -24,7 +24,7 @@ from .config import (
     safe_create_config,
     write_config,
 )
-from .dotfiles_only import run_dotfiles_only, set_dotfiles_path, set_up_bootstrap
+from .dotfiles_only import run_dotfiles_only, set_dotfiles_path, set_up_restore
 from .git_wrapper import (
     create_gitignore,
     git_add_all_commit_push,
@@ -268,12 +268,6 @@ def run_admin_action(
     help="Back up package libraries.",
 )
 @click.option(
-    "--bootstrap-dots",
-    metavar="URL",
-    default=None,
-    help="Set up a new machine: clone your dotfiles repo (to --dots-repo, if given) and install it.",
-)
-@click.option(
     "--delete-config", is_flag=True, default=False, help="Delete config file."
 )
 @click.option(
@@ -336,6 +330,12 @@ def run_admin_action(
     help="Reinstall packages.",
 )
 @click.option(
+    "--restore-dots-from-repo",
+    metavar="URL",
+    default=None,
+    help="Set up a new machine: clone your dotfiles repo (to --dots-repo, if given) and install it.",
+)
+@click.option(
     "--sync-dots",
     is_flag=True,
     default=False,
@@ -373,7 +373,7 @@ def cli(
     delete_config,
     destroy_backup,
     backup_dots_flag,
-    bootstrap_dots,
+    restore_dots_from_repo,
     dots_repo,
     dry_run,
     backup_fonts_flag,
@@ -427,8 +427,8 @@ def cli(
     selected = next((selection for selection, flag in flags.items() if flag), None)
     has_cli_arg = selected or no_new_backup_path_prompt or sync_dots
 
-    if bootstrap_dots:
-        only_dotfiles_path = set_up_bootstrap(dots_repo, bootstrap_dots, dry_run)
+    if restore_dots_from_repo:
+        only_dotfiles_path = set_up_restore(dots_repo, restore_dots_from_repo, dry_run)
     elif dots_repo:
         only_dotfiles_path = set_dotfiles_path(dots_repo, remote, dry_run)
     else:
@@ -467,9 +467,11 @@ def cli(
         )
         and sys.stdin.isatty()
     ):
-        chosen_path, bootstrap_dots = first_run_prompt()
-        if bootstrap_dots:
-            only_dotfiles_path = set_up_bootstrap(chosen_path, bootstrap_dots, dry_run)
+        chosen_path, restore_dots_from_repo = first_run_prompt()
+        if restore_dots_from_repo:
+            only_dotfiles_path = set_up_restore(
+                chosen_path, restore_dots_from_repo, dry_run
+            )
         elif chosen_path:
             only_dotfiles_path = set_dotfiles_path(chosen_path, remote, dry_run)
 
@@ -480,8 +482,8 @@ def cli(
                 Messages.ONLY_DOTFILES_SUPPORTED.format(path=only_dotfiles_path)
             )
             sys.exit(1)
-        if bootstrap_dots:
-            action = "bootstrap"
+        if restore_dots_from_repo:
+            action = "restore"
         elif sync_dots:
             action = "sync"
         elif dots_repo and not action:

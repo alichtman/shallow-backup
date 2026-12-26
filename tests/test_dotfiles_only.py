@@ -285,18 +285,23 @@ def new_machine(sandbox, dots, monkeypatch):
     return str(url)
 
 
-def test_bootstrap(sandbox, new_machine, answer):
+def test_restore(sandbox, new_machine, answer):
     answer()
-    run("--bootstrap-dots", new_machine)
+    run("--restore-dots-from-repo", new_machine)
     assert (sandbox.home / ".zshrc").read_text() == "old"
     assert sandbox.read_config()["dotfiles_path"] == f"~/{DEFAULT}"
     assert_no_parent(sandbox)
-    run("--bootstrap-dots", new_machine)  # Safe to repeat
+    run("--restore-dots-from-repo", new_machine)  # Safe to repeat
 
 
-def test_bootstrap_to_another_directory(sandbox, new_machine, answer):
+def test_restore_to_another_directory(sandbox, new_machine, answer):
     answer()
-    run("--bootstrap-dots", new_machine, "--dots-repo", str(sandbox.home / "dots"))
+    run(
+        "--restore-dots-from-repo",
+        new_machine,
+        "--dots-repo",
+        str(sandbox.home / "dots"),
+    )
     assert (sandbox.home / "dots" / ".zshrc").is_file()
     assert sandbox.read_config()["dotfiles_path"] == "~/dots"
 
@@ -304,54 +309,54 @@ def test_bootstrap_to_another_directory(sandbox, new_machine, answer):
 @pytest.mark.parametrize(
     ("choice", "exit_code", "expected"), [(" Yes", 0, "old"), (" No", 1, "mine")]
 )
-def test_bootstrap_asks_before_replacing(
+def test_restore_asks_before_replacing(
     sandbox, new_machine, answer, choice, exit_code, expected
 ):
     (sandbox.home / ".zshrc").write_text("mine")
     answer(choice)
-    output = run("--bootstrap-dots", new_machine, exit_code=exit_code)
+    output = run("--restore-dots-from-repo", new_machine, exit_code=exit_code)
     assert ".zshrc" in output
     assert (sandbox.home / ".zshrc").read_text() == expected
 
 
-def test_bootstrap_in_a_script_never_replaces(
-    sandbox, new_machine, answer, monkeypatch
-):
+def test_restore_in_a_script_never_replaces(sandbox, new_machine, answer, monkeypatch):
     monkeypatch.setattr("shallow_backup.dotfiles_only.sys", sys)
     (sandbox.home / ".zshrc").write_text("mine")
     answer()
-    run("--bootstrap-dots", new_machine, exit_code=1)
+    run("--restore-dots-from-repo", new_machine, exit_code=1)
     assert (sandbox.home / ".zshrc").read_text() == "mine"
 
 
-def test_bootstrap_dry_run(sandbox, new_machine, answer):
+def test_restore_dry_run(sandbox, new_machine, answer):
     answer()
-    assert "Would have cloned" in run("--bootstrap-dots", new_machine, "--dry-run")
+    assert "Would have cloned" in run(
+        "--restore-dots-from-repo", new_machine, "--dry-run"
+    )
     assert not (sandbox.home / DEFAULT).exists()
 
 
-def test_bootstrap_refuses_a_machine_that_is_set_up(sandbox, new_machine):
+def test_restore_refuses_a_machine_that_is_set_up(sandbox, new_machine):
     sandbox.write_config(dotfiles={".zshrc": {}})
-    assert "already set up" in run("--bootstrap-dots", new_machine, exit_code=1)
+    assert "already set up" in run("--restore-dots-from-repo", new_machine, exit_code=1)
     assert not (sandbox.home / DEFAULT).exists()
 
 
-def test_bootstrap_refuses_another_directory(sandbox, new_machine):
+def test_restore_refuses_another_directory(sandbox, new_machine):
     (sandbox.home / DEFAULT).mkdir(parents=True)
     (sandbox.home / DEFAULT / "file").write_text("")
-    assert "isn't a clone" in run("--bootstrap-dots", new_machine, exit_code=1)
+    assert "isn't a clone" in run("--restore-dots-from-repo", new_machine, exit_code=1)
     assert "dotfiles_path" not in sandbox.read_config()
 
 
 def test_default_path_uses_xdg_data_home(sandbox, new_machine, answer, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(sandbox.home / "data"))
     answer()
-    run("--bootstrap-dots", new_machine)
+    run("--restore-dots-from-repo", new_machine)
     assert sandbox.read_config()["dotfiles_path"] == "~/data/shallow-backup/dotfiles"
 
 
 @pytest.mark.parametrize("args", [[], ["--backup-dots"]])
-def test_first_run_can_bootstrap(sandbox, new_machine, answer, monkeypatch, args):
+def test_first_run_can_restore(sandbox, new_machine, answer, monkeypatch, args):
     """Even with --backup-dots, it installs the repo instead of overwriting it."""
     terminal = SimpleNamespace(isatty=lambda: True)
     monkeypatch.setattr(main, "sys", SimpleNamespace(stdin=terminal, exit=sys.exit))

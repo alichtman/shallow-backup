@@ -120,7 +120,7 @@ def set_dotfiles_path(new_path: str, remote: str | None, dry_run: bool) -> str:
     return dotfiles_path
 
 
-def set_up_bootstrap(new_path: str | None, url: str, dry_run: bool) -> str:
+def set_up_restore(new_path: str | None, url: str, dry_run: bool) -> str:
     """
     Clone the dotfiles repo to a new machine, and use its config. Can be run again if it was
     interrupted.
@@ -176,7 +176,7 @@ def files_to_replace(dotfiles_path: str, home: str) -> list[str]:
     return sorted(different)
 
 
-def bootstrap(dotfiles_path: str, dry_run: bool, verbose: bool) -> int:
+def restore_from_repo(dotfiles_path: str, dry_run: bool, verbose: bool) -> int:
     different = files_to_replace(dotfiles_path, os.path.expanduser("~"))
     if different:
         print_yellow_bold(Messages.FILES_DIFFERENT_FROM_REPO)
@@ -282,7 +282,7 @@ def run_dotfiles_only(
     ai_tool: str | bool | None = None,
 ) -> int:
     """
-    :param action: "back up", "reinstall", "bootstrap" or "sync". Shows a menu if it's None.
+    :param action: "back up", "reinstall", "restore" or "sync". Shows a menu if it's None.
     :return: Exit code
     """
     if not os.path.isdir(dotfiles_path):
@@ -317,8 +317,8 @@ def run_dotfiles_only(
         back_up(dotfiles_path, remote, dry_run, verbose)
     elif action == "reinstall":
         reinstall(dotfiles_path, dry_run, verbose)
-    elif action == "bootstrap":
-        exit_code = bootstrap(dotfiles_path, dry_run, verbose)
+    elif action == "restore":
+        exit_code = restore_from_repo(dotfiles_path, dry_run, verbose)
     elif action == "sync":
         exit_code = sync_dotfiles(
             dotfiles_path,
