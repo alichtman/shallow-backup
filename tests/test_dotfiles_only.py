@@ -892,7 +892,11 @@ def test_ignored_backup_path_is_explained(sandbox, dots, answer):
     # The backup_path of the sandbox isn't the default, so it's kept
     run("--dots-repo", str(dots))
     config = sandbox.read_config()
-    assert list(config)[:2] == ["dotfiles_path", "backup_path"]
+    assert list(config)[:3] == ["manage", "dotfiles_path", "backup_path"]
+    assert "is ignored" not in run("--backup-dots", "--dry-run")
+
+    del config["manage"]
+    sandbox.config_path.write_text(json.dumps(config))
     output = run("--backup-dots", "--dry-run")
     assert f"backup_path ({sandbox.backup}) is ignored" in output
 
@@ -910,6 +914,7 @@ def test_paths_are_moved_to_the_top_of_an_existing_config(sandbox, dots, answer)
     answer(" No", " No")  # Don't commit
     run("--dots-repo", str(dots))
     config = sandbox.read_config()
+    del config["manage"]
     paths = {key: config.pop(key) for key in ("backup_path", "dotfiles_path")}
     before = json.dumps({**config, **paths}, indent=2)
     sandbox.config_path.write_text(before)
@@ -924,3 +929,145 @@ def test_paths_are_moved_to_the_top_of_an_existing_config(sandbox, dots, answer)
 
     assert "Moved dotfiles_path" not in run("--backup-dots")
     assert sandbox.config_path.read_text() == after
+
+
+MENU = "Change what to manage"
+
+
+@pytest.fixture
+def both(sandbox, dots, monkeypatch):
+    """A config with both paths and no choice, in a terminal."""
+    run("--dots-repo", str(dots))
+    config = sandbox.read_config()
+    del config["manage"]
+    sandbox.config_path.write_text(json.dumps(config))
+    terminal = SimpleNamespace(isatty=lambda: True)
+    monkeypatch.setattr(main, "sys", SimpleNamespace(stdin=terminal, exit=sys.exit))
+    return SimpleNamespace(
+        dotfiles=" Just my dotfiles, in ~/dotfiles",
+        everything=" Everything: dotfiles, packages, fonts and app configs, in "
+        + str(sandbox.backup),
+    )
+
+
+def set_manage(sandbox, value):
+    config = {"manage": None, **sandbox.read_config()}
+    config["manage"] = value
+    sandbox.config_path.write_text(json.dumps(config))
+
+
+def test_choice_between_both_paths_is_saved(sandbox, both, answer):
+    answer(both.dotfiles, " Reinstall dotfiles")
+    assert "is ignored" not in run()
+    config = sandbox.read_config()
+    assert list(config)[:3] == ["manage", "dotfiles_path", "backup_path"]
+    assert config["manage"] == "dotfiles"
+
+    answer(" Reinstall dotfiles")  # Only asked once
+    run()
+
+
+def test_choice_can_be_postponed(sandbox, both, answer):
+    for _ in range(2):
+        answer(" Decide later", " Reinstall dotfiles")
+        assert "is ignored" in run()
+    assert "manage" not in sandbox.read_config()
+    answer(None)
+    run(exit_code=1)
+    assert "manage" not in sandbox.read_config()
+
+
+@pytest.mark.parametrize(
+    "args", [("--backup-dots", "--dry-run"), ("--reinstall-dots",)]
+)
+def test_flags_do_not_ask(both, answer, args):
+    answer()
+    assert "is ignored" in run(*args)
+
+
+def test_scripts_do_not_ask(both, answer, monkeypatch):
+    script = SimpleNamespace(isatty=lambda: False)
+    monkeypatch.setattr(main, "sys", SimpleNamespace(stdin=script, exit=sys.exit))
+    answer(" Reinstall dotfiles")
+    assert "is ignored" in run()
+
+
+def test_everything_uses_the_full_backup(sandbox, dots, both, answer):
+    before = git(dots, "rev-parse", "HEAD")
+    set_manage(sandbox, "everything")
+    answer(" No", " No")  # Don't set a remote, and don't commit
+    run("--backup-dots")
+    assert (sandbox.backup / "dotfiles").is_dir()
+    assert git(dots, "rev-parse", "HEAD") == before
+    assert not git(dots, "status", "--porcelain")
+
+
+def test_switching_to_another_clone_stops_to_sync(sandbox, dots, both, answer):
+    clone = sandbox.backup / "dotfiles"
+    git(sandbox.root, "clone", "-q", str(dots), str(clone))
+    answer(both.everything)  # No other menu
+    assert "--sync-dots before the next backup" in run()
+    assert sandbox.read_config()["manage"] == "everything"
+    assert not git(clone, "status", "--porcelain")
+    assert not (sandbox.backup / ".git").exists()
+
+
+def test_menus_can_change_what_to_manage(sandbox, dots, both, answer):
+    set_manage(sandbox, "dotfiles")
+    before = sandbox.config_path.read_text()
+    answer(f" {MENU}")
+    run("--dry-run")
+    answer(f" {MENU}", " Cancel")
+    run()
+    assert sandbox.config_path.read_text() == before
+
+    answer(f" {MENU}", both.everything)
+    run()
+    assert sandbox.read_config()["manage"] == "everything"
+
+    # Don't move the backup, or set a remote
+    answer(" No", " No", f" {MENU}", both.dotfiles)
+    assert "--sync-dots before the next backup" in run()
+    config = sandbox.read_config()
+    assert config["manage"] == "dotfiles"
+    assert config["backup_path"] == str(sandbox.backup)
+
+
+def test_full_backup_can_change_to_a_new_dotfiles_repo(sandbox, first_run, answer):
+    answer(EVERYTHING, " No", " No", f" {MENU}", ONLY_DOTFILES, inputs=["~/dots"])
+    run()
+    config = sandbox.read_config()
+    assert (config["manage"], config["dotfiles_path"]) == ("dotfiles", "~/dots")
+
+
+def test_dots_repo_goes_back_to_dotfiles(sandbox, dots, both):
+    set_manage(sandbox, "everything")
+    run("--dots-repo", str(dots))
+    assert sandbox.read_config()["manage"] == "dotfiles"
+
+
+@pytest.mark.parametrize("value", ["all", "", ["dotfiles"]])
+def test_invalid_manage_is_refused(sandbox, both, answer, value):
+    answer()
+    set_manage(sandbox, value)
+    assert "manage is" in run("--backup-all", exit_code=1)
+    assert not (sandbox.backup / ".git").exists()
+
+
+def test_manage_dotfiles_needs_a_path(sandbox, answer):
+    answer()
+    sandbox.write_config(manage="dotfiles")
+    assert "dotfiles_path is missing" in run("--backup-all", exit_code=1)
+
+
+def test_destroy_backup_keeps_a_dotfiles_repo_inside_it(sandbox, dots, both, answer):
+    inside = sandbox.backup / "dotfiles"
+    dots.rename(inside)
+    config = {**sandbox.read_config(), "dotfiles_path": str(inside)}
+    sandbox.config_path.write_text(json.dumps(config))
+    set_manage(sandbox, "everything")
+    git(sandbox.backup, "init", "-q")
+    assert "Not deleting" in run("--destroy-backup", exit_code=1)
+    answer(" No", " Destroy backup")
+    assert "Not deleting" in run(exit_code=1)
+    assert (inside / ".git").is_dir()

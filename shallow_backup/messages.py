@@ -106,11 +106,29 @@ class Messages:
     BACKUP_PATH_IGNORED = (
         "The config has both dotfiles_path and backup_path, so only the dotfiles in "
         "{dotfiles_path} are managed. backup_path ({backup_path}) is ignored.\n"
-        "Remove the one you don't use with --edit."
+        "To choose, run shallow-backup without any flags."
+    )
+    CHOOSE_LOCATION = "Which of your two backup locations should be used?"
+    CHOICE_IS_SHARED = (
+        "If your computers share this config, the choice applies to all of them. To "
+        'change it later, pick "Change what to manage" in the menu.'
+    )
+    NOW_MANAGING_EVERYTHING = "shallow-backup now manages a full backup in:"
+    SYNC_AFTER_SWITCH = (
+        "{path} is another clone of your dotfiles, and may be out of date. Run "
+        "shallow-backup --sync-dots before the next backup."
+    )
+    INVALID_MANAGE = (
+        'ERROR: manage is {value} in the config, but it has to be "dotfiles" or '
+        '"everything". Change it with --edit.'
+    )
+    MANAGE_WITHOUT_DOTFILES_PATH = (
+        'ERROR: manage is "dotfiles" in the config, but dotfiles_path is missing. Set it '
+        "with --dots-repo."
     )
     ONLY_DOTFILES_SUPPORTED = (
         "ERROR: shallow-backup only manages the dotfiles in {path}\n"
-        "To back up anything else, remove dotfiles_path from the config with --edit."
+        'To back up anything else, run shallow-backup and pick "Change what to manage".'
     )
     NOT_DELETING_DOTFILES_REPO = (
         "ERROR: Not deleting your dotfiles repo. Delete it yourself if you're sure: "

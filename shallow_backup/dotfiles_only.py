@@ -16,6 +16,7 @@ from colorama import Fore
 from .auto_backup import prepare_auto_backup
 from .backup import backup_dotfiles
 from .config import (
+    MANAGE_DOTFILES,
     ConfigKeys,
     config_repo_path,
     edit_config,
@@ -25,6 +26,7 @@ from .config import (
     get_default_backup_path,
     get_default_config,
     get_default_dotfiles_path,
+    managed_dotfiles_path,
     write_config,
 )
 from .git_wrapper import (
@@ -36,6 +38,7 @@ from .git_wrapper import (
 )
 from .messages import Messages
 from .printing import (
+    print_green_bold,
     print_list_pretty,
     print_path_blue,
     print_path_yellow,
@@ -48,6 +51,7 @@ from .prompts import (
     dotfiles_menu_prompt,
     git_url_prompt,
     keep_dotfiles_prompt,
+    manage_prompt,
     remove_from_config_prompt,
 )
 from .reinstall import reinstall_dotfiles
@@ -96,9 +100,7 @@ def ignore_rules(config: dict) -> list[str]:
     """
     rules = list(config.get(ConfigKeys.DOTFILES_GITIGNORE, []))
     dotfiles = os.path.join(get_backup_path(config), "dotfiles")
-    if config.get(ConfigKeys.DOTFILES_PATH) or os.path.exists(
-        os.path.join(dotfiles, ".git")
-    ):
+    if managed_dotfiles_path(config) or os.path.exists(os.path.join(dotfiles, ".git")):
         return rules
     for rule in config.get(
         ConfigKeys.ROOT_GITIGNORE, config.get(ConfigKeys.DEFAULT_GITIGNORE, [])
@@ -255,6 +257,8 @@ def set_dotfiles_path(
     # Unused from now on. Keep any other path, because there may be a full backup there.
     if config.get(ConfigKeys.BACKUP_PATH) == contract_home(get_default_backup_path()):
         del config[ConfigKeys.BACKUP_PATH]
+    if ConfigKeys.BACKUP_PATH in config or ConfigKeys.MANAGE in config:
+        config[ConfigKeys.MANAGE] = MANAGE_DOTFILES
     # .gitignore is generated from the config, so keep the rules that are already in it
     gitignore = Path(dotfiles_path) / ".gitignore"
     if gitignore.is_file():
@@ -267,6 +271,48 @@ def set_dotfiles_path(
     write_config(config)
     print_path_blue(Messages.ONLY_MANAGING_DOTFILES, dotfiles_path)
     return dotfiles_path
+
+
+def change_managed(can_postpone: bool = False) -> bool:
+    """
+    Ask whether to manage only the dotfiles repo or a full backup, and save the choice.
+    :return: True if the dotfiles are in another clone now, which should be synced first.
+    """
+    config = get_config()
+    old_path = managed_dotfiles_path(config)
+    backup_path = get_backup_path(config)
+    full_dotfiles = os.path.join(backup_path, "dotfiles")
+    dotfiles_path = config.get(ConfigKeys.DOTFILES_PATH)
+    choice = manage_prompt(
+        dotfiles_path,
+        contract_home(backup_path),
+        can_postpone,
+    )
+    if choice is None:
+        return False
+    if choice == MANAGE_DOTFILES and not dotfiles_path:
+        default_path = get_default_dotfiles_path()
+        print_green_bold(
+            Messages.ENTER_DOTFILES_REPO_PATH.format(default_path=default_path)
+        )
+        set_dotfiles_path(input().strip() or default_path, None, dry_run=False)
+    else:
+        config[ConfigKeys.MANAGE] = choice
+        write_config(config)
+        if choice == MANAGE_DOTFILES:
+            print_path_blue(Messages.ONLY_MANAGING_DOTFILES, dotfiles_path)
+        else:
+            print_path_blue(Messages.NOW_MANAGING_EVERYTHING, backup_path)
+
+    new_path = managed_dotfiles_path(get_config())
+    old_clone, new_clone = (
+        expand_to_abs_path(path) if path else full_dotfiles
+        for path in (old_path, new_path)
+    )
+    if old_clone == new_clone or not os.path.exists(os.path.join(new_clone, ".git")):
+        return False
+    print_yellow_bold(Messages.SYNC_AFTER_SWITCH.format(path=contract_home(new_clone)))
+    return True
 
 
 def warn_if_not_up_to_date(dotfiles_path: str) -> None:
@@ -459,6 +505,8 @@ def merge_repo_config(dotfiles_path: str) -> bool:
     merged[ConfigKeys.DOTFILES_PATH] = config.get(
         ConfigKeys.DOTFILES_PATH
     ) or contract_home(dotfiles_path)
+    if ConfigKeys.MANAGE in config:
+        merged[ConfigKeys.MANAGE] = config[ConfigKeys.MANAGE]
     save_repo_config(repo_config_path, merged)
     return True
 
@@ -535,6 +583,7 @@ def run_dotfiles_only(
         config_actions = {
             "add path to config": add_to_config_prompt,
             "remove path from config": remove_from_config_prompt,
+            "change what to manage": change_managed,
             "edit config": edit_config,
         }
         if choice in config_actions and dry_run:

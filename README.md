@@ -293,7 +293,7 @@ From then on, `--backup-dots`, `--reinstall-dots`, `--sync-dots` and the interac
 - Rules in the repo's `.gitignore` are added to `dotfiles-gitignore` in the config. Make later changes there.
 - The path is saved as `dotfiles_path` in the config. If your computers share the config, keep the repo in the same place on all of them.
 
-To go back to full backups, remove `dotfiles_path` from the config with `$ shallow-backup --edit`.
+To go back to full backups, run `$ shallow-backup` and pick "Change what to manage".
 
 ### Full backups
 
@@ -401,10 +401,17 @@ If you'd like to modify which files are backed up, you can edit the `JSON` confi
 
 #### Where backups are stored
 
-You only need one of these keys:
+You only need one of these paths:
 
-- `dotfiles_path` is the path of a dotfiles repo. If it's set, `shallow-backup` only manages that repo, and ignores `backup_path`. If you have both, each run says so.
+- `dotfiles_path` is the path of a dotfiles repo. If it's set, `shallow-backup` only manages that repo, unless `manage` is `"everything"`.
 - `backup_path` is the path of a full backup. The default is `$XDG_DATA_HOME/shallow-backup`, or `~/.local/share/shallow-backup`.
+
+If you have both, `manage` chooses between them:
+
+- `"dotfiles"` only manages the repo in `dotfiles_path`.
+- `"everything"` manages the full backup in `backup_path`.
+
+Without `manage`, `dotfiles_path` is used, and `shallow-backup` asks you to choose the next time you run it without any flags. To change it later, pick "Change what to manage" in the menu, or use `$ shallow-backup --edit`. Each location has its own clone of your dotfiles, so run `$ shallow-backup --sync-dots` after switching. If your computers share the config, the choice applies to all of them.
 
 #### Default dotfiles
 
