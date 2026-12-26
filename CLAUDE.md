@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**shallow-backup** is a CLI backup tool for macOS and Linux that backs up dotfiles, app configs, installed packages, and fonts — with git integration and secret detection. Written in Python 3, developed with 3.12.
+**shallow-backup** is a CLI backup tool for macOS and Linux that backs up dotfiles, app configs, installed packages, and fonts — with git integration and secret detection. Written in Python 3, developed with 3.15.
 
 ## Quick Reference
 
