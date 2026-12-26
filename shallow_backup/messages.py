@@ -319,7 +319,17 @@ class Messages:
         "that the commit couldn't be signed, or that trufflehog found something that "
         "looks like a secret. If it isn't one, add a trufflehog:ignore comment to its line."
     )
-    AUTO_COMMIT_MESSAGE = "Automatic backup"
+    AUTO_COMMIT_MESSAGE = "shallow-backup: automated backup"
+    AI_TITLE_UNKNOWN_TOOL = (
+        "Unknown ai_tool in the config: {ai_tool!r}. Keeping the title."
+    )
+    AI_TITLE_POSSIBLE_SECRET = (
+        "Not asking the AI tool for a title, because there may be a secret in the changes, "
+        "or they couldn't be scanned."
+    )
+    AI_TITLE_FAILED = "{tool} didn't write a title ({reason}). Keeping the default one."
+    AI_TITLE_NOT_SAVED = "Couldn't change the title. The backup is still committed."
+    AI_TITLE_SAVED = "Title: {title}"
     AUTO_PUSH_NO_REMOTE = "ERROR: Can't push the backup, because it has no remote."
     KEEPING_PRE_COMMIT_CONFIG = "Keeping your changes to it."
     CRON_COMMAND_INVALID = (
@@ -466,6 +476,9 @@ class Messages:
         "tool's provider.\n"
         "  Files that may contain secrets are left out.\n"
         "  You approve everything before it's committed or installed.\n"
+        "  It also writes the commit titles of automatic backups, if you use those. It gets "
+        "the\n"
+        "  changes, without files that may contain secrets, and nobody is asked first.\n"
         f'\n  Your choice is saved as "{{config_key}}" in the shallow-backup '
         "config, for all of your\n"
         "  machines.\n"
@@ -473,6 +486,10 @@ class Messages:
     AI_TOOL_NOT_INSTALLED = "{tool} (not installed)"
     AI_NO_TOOL = "None, don't use AI"
     AI_CHOOSE_TOOL = "Which tool do you want to use?"
+    AI_TOOL_CHANGED = "AI tool: {tool}"
+    DESCRIBE_AI_TOOL = "now: {tool}"
+    AI_TOOL_NOT_CHOSEN = "not chosen"
+    AI_TOOL_NONE = "none"
     AI_WHY_CONFLICT = "conflict: both sides changed the same lines"
     AI_WHY_MERGED = "changed on both sides, merged cleanly"
     AI_WHY_GUESSED = (

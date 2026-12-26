@@ -15,10 +15,12 @@ Paths are "repo paths" throughout: relative to the dotfiles directory, with abso
 paths stored as `:etc/zshenv`, the same as in the backup.
 """
 
+from .ai_review import change_ai_tool
 from .command import sync_dotfiles
 from .record import last_synced_config, record_matching_files, record_repo_config
 
 __all__ = [
+    "change_ai_tool",
     "last_synced_config",
     "record_matching_files",
     "record_repo_config",

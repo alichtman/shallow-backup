@@ -8,6 +8,7 @@ import pytest
 from click.testing import CliRunner
 
 from shallow_backup.config import get_config_path
+from shallow_backup.prompts import menu_descriptions
 from shallow_backup.sync import last_synced_config, record_matching_files
 
 from .test_cli import snapshot
@@ -1162,3 +1163,33 @@ def test_full_menu_only_sets_up_a_repo_if_it_is_needed(sandbox, both, answer):
     answer(f" {MENU}", " Cancel")  # No question about a remote
     run()
     assert not (sandbox.backup / ".git").exists()
+
+
+@pytest.mark.parametrize("manage", ["everything", "dotfiles"])
+def test_menu_can_change_the_ai_tool(sandbox, both, answer, monkeypatch, manage):
+    set_manage(sandbox, manage)
+    for tool in ("codex", False):
+        answer(" Change AI tool", tool)
+        run()
+        assert sandbox.read_config()["ai_tool"] == tool
+
+    before = sandbox.config_path.read_text()
+    answer(" Change AI tool", None)
+    run(exit_code=1)
+    answer(" Change AI tool")
+    run("--dry-run")
+    assert sandbox.config_path.read_text() == before
+
+
+@pytest.mark.parametrize(
+    ("config", "shown"),
+    [
+        ({}, "not chosen"),
+        ({"ai_tool": "claude"}, "Claude"),
+        ({"ai_tool": False}, "none"),
+        ({"ai_tool": "other"}, "other"),
+    ],
+)
+def test_menu_shows_the_ai_tool(sandbox, config, shown):
+    sandbox.write_config(**config)
+    assert menu_descriptions()[" Change AI tool"] == f"now: {shown}"

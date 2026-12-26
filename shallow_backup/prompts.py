@@ -5,6 +5,7 @@ import sys
 import inquirer
 from colorama import Fore, Style
 
+from .ai import describe_tool
 from .config import (
     MANAGE_ALL,
     MANAGE_DOTFILES_ONLY,
@@ -298,11 +299,15 @@ def keep_dotfiles_prompt() -> bool | None:
     return {keep: True, only_repo: False}.get(answers["choice"]) if answers else None
 
 
-DOTFILES_DESCRIPTIONS = {
-    " Back up dotfiles": Messages.DESCRIBE_BACK_UP,
-    " Sync dotfiles": Messages.DESCRIBE_SYNC,
-    " Reinstall dotfiles": Messages.DESCRIBE_REINSTALL,
-}
+def menu_descriptions() -> dict[str, str]:
+    """What to show next to the choices that are in both menus."""
+    ai_tool = describe_tool(get_config().get(ConfigKeys.AI_TOOL))
+    return {
+        " Back up dotfiles": Messages.DESCRIBE_BACK_UP,
+        " Sync dotfiles": Messages.DESCRIBE_SYNC,
+        " Reinstall dotfiles": Messages.DESCRIBE_REINSTALL,
+        " Change AI tool": Messages.DESCRIBE_AI_TOOL.format(tool=ai_tool),
+    }
 
 
 def action_prompt(
@@ -348,6 +353,7 @@ def main_menu_prompt():
             " Add path to config",
             " Remove path from config",
             " Change what to manage",
+            " Change AI tool",
             " Edit config",
             " Move backup",
             " Destroy backup",
@@ -355,7 +361,7 @@ def main_menu_prompt():
         descriptions={
             " Back up all": Messages.DESCRIBE_BACK_UP_ALL,
             " Reinstall all": Messages.DESCRIBE_REINSTALL_ALL,
-            **DOTFILES_DESCRIPTIONS,
+            **menu_descriptions(),
         },
     )
 
@@ -370,7 +376,8 @@ def dotfiles_menu_prompt():
             " Add path to config",
             " Remove path from config",
             " Change what to manage",
+            " Change AI tool",
             " Edit config",
         ],
-        descriptions=DOTFILES_DESCRIPTIONS,
+        descriptions=menu_descriptions(),
     )

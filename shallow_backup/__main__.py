@@ -72,7 +72,7 @@ from .reinstall import (
     reinstall_fonts,
     reinstall_packages,
 )
-from .sync import record_matching_files, sync_dotfiles
+from .sync import change_ai_tool, record_matching_files, sync_dotfiles
 from .upgrade import check_if_config_upgrade_needed
 from .utils import (
     check_if_path_is_valid_dir,
@@ -200,10 +200,12 @@ def run_from_menu(
         git_add_all_commit_push(repo, dry_run=dry_run)
     elif action == "reinstall":
         reinstall(target, backup_home_path, dry_run=dry_run, verbose=verbose)
-    elif target in ("config", "manage") and dry_run:
+    elif target in ("config", "manage", "tool") and dry_run:
         print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
     elif target == "manage":
         change_managed()
+    elif target == "tool":
+        change_ai_tool()
     elif action == "move" and dry_run:
         print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
     elif action == "move":

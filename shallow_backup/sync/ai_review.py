@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import shutil
+import sys
 import textwrap
 
 from colorama import Fore, Style
 
 from .. import ai
-from ..config import ConfigKeys, add_config_value, parse_config
-from ..git_wrapper import DotfilesRepo, File
+from ..config import (
+    ConfigKeys,
+    add_config_value,
+    get_config,
+    parse_config,
+    write_config,
+)
+from ..git_wrapper import DotfilesRepo, File, SyncError
 from ..messages import Messages
 from ..printing import (
     print_blue_bold,
@@ -32,8 +39,8 @@ from .prompts import choose
 MAX_PATHS_SHOWN = 4
 
 
-def choose_ai_tool() -> str | bool:
-    """Ask which AI tool to use for this sync and all later ones. False means none."""
+def choose_ai_tool(current: str | bool | None = None) -> str | bool:
+    """Ask which AI tool to use from now on. False means none."""
     print(Messages.AI_INTRODUCTION.format(config_key=ConfigKeys.AI_TOOL))
     choices: list[tuple[str, str | bool]] = [
         (
@@ -45,7 +52,17 @@ def choose_ai_tool() -> str | bool:
         for key, tool in ai.TOOLS.items()
     ]
     choices.append((Messages.AI_NO_TOOL, False))
-    return choose(Messages.AI_CHOOSE_TOOL, choices)
+    return choose(Messages.AI_CHOOSE_TOOL, choices, default=current)
+
+
+def change_ai_tool() -> None:
+    """Ask which AI tool to use, and save it."""
+    try:
+        choice = choose_ai_tool(get_config().get(ConfigKeys.AI_TOOL))
+    except SyncError:
+        sys.exit(1)  # Cancelled
+    write_config({**get_config(), ConfigKeys.AI_TOOL: choice})
+    print_blue_bold(Messages.AI_TOOL_CHANGED.format(tool=ai.describe_tool(choice)))
 
 
 def save_ai_tool(repo: DotfilesRepo, plan: Plan, config_path: str, value) -> bool:
