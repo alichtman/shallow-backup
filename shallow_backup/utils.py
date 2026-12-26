@@ -230,11 +230,18 @@ def is_excluded_dir(path) -> bool:
 def copy_dir_if_valid(source_dir, backup_path):
     """
     Copy dir from source_dir to backup_path, unless source_dir is an excluded directory.
+    If source_dir is a git repo, its .git isn't copied: git would only commit a reference to
+    the repo, without any of the files.
     """
     if is_excluded_dir(source_dir):
         return
     try:
-        copytree(source_dir, backup_path, symlinks=False)
+        copytree(
+            source_dir,
+            backup_path,
+            symlinks=False,
+            ignore=lambda folder, _: [".git"] if folder == source_dir else [],
+        )
     except OSError:
         print_path_red(Messages.COPY_ERROR, source_dir)
 
@@ -259,6 +266,14 @@ def expand_to_abs_path(path):
     expanded_path = os.path.expanduser(path)
     expanded_path = os.path.expandvars(expanded_path)
     return os.path.abspath(expanded_path)
+
+
+def contract_home(abs_path: str) -> str:
+    """Replace the home directory at the start of the path with ~."""
+    home = os.path.expanduser("~")
+    if abs_path.startswith(home + os.sep):
+        return "~" + abs_path[len(home) :]
+    return abs_path
 
 
 def strip_home(full_path):

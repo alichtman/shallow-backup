@@ -26,6 +26,7 @@ class Messages:
     DELETING_BACKUP_DIR = "Deleting backup directory:"
     DRY_RUN_DESTROY_BACKUP = "Dry run: Would have deleted backup directory:"
     DELETE_ERROR = "Error: {path} - {error}"
+    NOT_ON_THIS_COMPUTER = "Not on this computer, skipped:"
     COPY_ERROR = "Error copying:"
     COPY_ERROR_HINT = " -> This may mean you have an error in your config."
 

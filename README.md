@@ -195,14 +195,28 @@ By default, `shallow-backup` backs these up.
 
 1. Dotfiles and dotfolders
 
-   - `.bashrc`
-   - `.bash_profile`
-   - `.gitconfig`
-   - `.pypirc`
-   - `.config/shallow-backup.json`
-   - `.ssh/`
-   - `.vim/`
-   - `.zshrc`
+   - `~/.bash_profile`
+   - `~/.bashrc`
+   - `~/.config/git/`
+   - `~/.config/nvim/`
+   - `~/.config/shallow-backup.json`
+   - `~/.config/tmux/`
+   - `~/.config/zsh/`
+   - `~/.gitconfig`
+   - `~/.profile`
+   - `~/.pypirc`
+   - `~/.ssh/`
+   - `~/.tmux.conf`
+   - `~/.vimrc`
+   - `~/.zprofile`
+   - `~/.zshenv`
+   - `~/.zshrc`
+
+   Any that don't exist on your computer are skipped. New defaults aren't added to a config you already have.
+
+   If a folder in the list is a git repo itself, its files are backed up, but not its history.
+
+   `~/.ssh/` and `~/.pypirc` are copied, but `.gitignore` keeps them out of commits. Use `--add-dot` to add more.
 
 2. App Config Files
 

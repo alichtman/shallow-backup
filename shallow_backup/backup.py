@@ -17,6 +17,7 @@ from .printing import (
     print_blue,
     print_blue_bold,
     print_dry_run_copy_info,
+    print_path_yellow,
     print_pkg_mgr_backup,
     print_red,
     print_section_header,
@@ -24,6 +25,7 @@ from .printing import (
     print_yellow_bold,
 )
 from .utils import (
+    contract_home,
     copy_dir_if_valid,
     copyfile_with_exception_handler,
     evaluate_condition,
@@ -104,12 +106,18 @@ def backup_dotfiles(
     # Separate dotfiles and dotfolders
     dotfolder_pairs = []
     dotfile_pairs = []
+    missing = []
     for path_pair in dot_path_pairs:
         installed_path = path_pair[0]
         if os.path.isdir(installed_path):
             dotfolder_pairs.append(path_pair)
-        else:
+        elif os.path.lexists(installed_path):
             dotfile_pairs.append(path_pair)
+        else:
+            missing.append(contract_home(installed_path))
+
+    if missing:
+        print_path_yellow(Messages.NOT_ON_THIS_COMPUTER, ", ".join(missing))
 
     # Print source -> dest info
     if verbose:
