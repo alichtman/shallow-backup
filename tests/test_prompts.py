@@ -6,6 +6,7 @@ import pytest
 from shallow_backup.printing import prompt_yes_no
 from shallow_backup.prompts import (
     add_to_config_prompt,
+    dotfiles_menu_prompt,
     git_url_prompt,
     main_menu_prompt,
     move_backup_prompt,
@@ -26,8 +27,26 @@ def test_prompt_yes_no(answer):
 def test_main_menu(answer):
     answer(" Back up all", None)
     assert main_menu_prompt() == "back up all"
-    with pytest.raises(ValueError, match="Invalid choice"):
-        main_menu_prompt()
+
+
+@pytest.mark.parametrize(
+    ("prompt", "answers"),
+    [
+        (main_menu_prompt, [None]),
+        (dotfiles_menu_prompt, [None]),
+        (add_to_config_prompt, [None]),
+        (remove_from_config_prompt, [None]),
+        (remove_from_config_prompt, [" Dotfiles", None]),
+    ],
+)
+def test_ctrl_c_exits_without_a_traceback(sandbox, answer, prompt, answers):
+    """inquirer returns None, after printing that it was cancelled."""
+    before = sandbox.config_path.read_text()
+    answer(*answers)
+    with pytest.raises(SystemExit) as error:
+        prompt()
+    assert error.value.code == 1
+    assert sandbox.config_path.read_text() == before
 
 
 @pytest.fixture

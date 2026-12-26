@@ -37,6 +37,14 @@ from .utils import (
 )
 
 
+def ask(questions: list) -> dict:
+    """Show a menu. Exits on Ctrl-C, after inquirer has said that it was cancelled."""
+    answers = inquirer.prompt(questions)
+    if not answers:
+        sys.exit(1)
+    return answers
+
+
 def move_backup_prompt(config: dict) -> None:
     """Ask where to move the backup. Moves all of it, including any git repos in it."""
     source = get_backup_path(config)
@@ -115,7 +123,7 @@ def add_to_config_prompt():
         )
     ]
 
-    section = inquirer.prompt(add_prompt).get("choice").strip().lower()
+    section = ask(add_prompt)["choice"].strip().lower()
     config = get_config()
 
     # Prompt until we get a valid path.
@@ -174,7 +182,7 @@ def remove_from_config_prompt():
     ]
 
     config = get_config()
-    section = inquirer.prompt(section_prompt).get("choice").strip().lower()
+    section = ask(section_prompt)["choice"].strip().lower()
     if section == "configs":
         section = ConfigKeys.CONFIG_MAPPING
     path_prompt = [
@@ -187,7 +195,7 @@ def remove_from_config_prompt():
             choices=list(config[section]),
         )
     ]
-    path_to_remove = inquirer.prompt(path_prompt).get("choice")
+    path_to_remove = ask(path_prompt)["choice"]
     print_blue_bold(Messages.REMOVING_PATH.format(path=path_to_remove))
     del config[section][path_to_remove]
     write_config(config)
@@ -202,7 +210,7 @@ def first_run_prompt() -> tuple[str | None, str | None]:
     """
     new_repo = " Just my dotfiles, in their own git repo"
     existing_repo = " Set up this computer from a dotfiles repo I already have"
-    answers = inquirer.prompt(
+    answers = ask(
         [
             inquirer.List(
                 "choice",
@@ -218,9 +226,6 @@ def first_run_prompt() -> tuple[str | None, str | None]:
             )
         ]
     )
-    if not answers:
-        # Cancelled. Nothing is set up yet, so the next run asks again.
-        sys.exit(1)
     default_path = get_default_dotfiles_path()
     if answers["choice"] == existing_repo:
         source = ""
@@ -251,7 +256,7 @@ def manage_prompt(
         f" Everything: dotfiles, packages, fonts and app configs, in {backup_path}"
     )
     print_yellow_bold(Messages.CHOICE_IS_SHARED)
-    answers = inquirer.prompt(
+    answers = ask(
         [
             inquirer.List(
                 "choice",
@@ -271,8 +276,6 @@ def manage_prompt(
             )
         ]
     )
-    if not answers:
-        sys.exit(1)
     return {dotfiles: MANAGE_DOTFILES, everything: MANAGE_EVERYTHING}.get(
         answers["choice"]
     )
@@ -309,14 +312,7 @@ def action_prompt(choices: list[str]) -> str:
         ),
     ]
 
-    answers = inquirer.prompt(questions)
-
-    if answers:
-        choice = answers.get("choice")
-        if choice:
-            return choice.strip().lower()
-
-    raise ValueError(Messages.INVALID_CHOICE)
+    return ask(questions)["choice"].strip().lower()
 
 
 def main_menu_prompt():

@@ -99,7 +99,6 @@ class Messages:
     CHOOSE_PATH_TO_REMOVE = "Select a path to remove."
     REMOVING_PATH = "Removing {path} from backup..."
     CHOOSE_ACTION = "What would you like to do?"
-    INVALID_CHOICE = "ERR: Invalid choice."
     CHOOSE_WHAT_TO_MANAGE = "What should shallow-backup manage?"
     ENTER_DOTFILES_REPO_PATH = (
         "Enter a new directory, or the path of your dotfiles repo (default: "
