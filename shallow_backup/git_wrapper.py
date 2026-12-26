@@ -144,9 +144,10 @@ def git_add_all_and_print_status(repo: git.Repo):
     print(repo.git.status())
 
 
-def install_trufflehog_git_hook(repo: git.Repo):
+def install_trufflehog_git_hook(repo: git.Repo, ask: bool = True):
     """
     Make sure trufflehog and pre-commit are installed and on the PATH. Then register a pre-commit hook for the repo.
+    :param ask: Offer to update an outdated pre-commit config. Otherwise, keep it.
     """
 
     trufflehog_hook_text = """repos:
@@ -166,10 +167,10 @@ def install_trufflehog_git_hook(repo: git.Repo):
 
     if not which("trufflehog"):
         print_red_bold(Messages.TRUFFLEHOG_NOT_INSTALLED)
-        sys.exit()
+        sys.exit(0 if ask else 1)
     if not which("pre-commit"):
         print_red_bold(Messages.PRE_COMMIT_NOT_INSTALLED)
-        sys.exit()
+        sys.exit(0 if ask else 1)
 
     precommit_file = Path(repo.working_dir) / ".pre-commit-config.yaml"
     if not precommit_file.exists():
@@ -193,7 +194,9 @@ def install_trufflehog_git_hook(repo: git.Repo):
                 print_yellow_bold(Messages.PRE_COMMIT_CONFIG_OUTDATED)
                 print(colored_diff)
 
-                if prompt_yes_no(Messages.CONFIRM_PRE_COMMIT_UPDATE, Fore.YELLOW):
+                if not ask:
+                    print_yellow_bold(Messages.KEEPING_PRE_COMMIT_CONFIG)
+                elif prompt_yes_no(Messages.CONFIRM_PRE_COMMIT_UPDATE, Fore.YELLOW):
                     print_yellow_bold(Messages.UPDATING_PRE_COMMIT_CONFIG)
                     update_precommit_file()
 
@@ -249,6 +252,43 @@ def git_add_all_commit_push(repo: git.Repo | None, dry_run: bool = False):
                 print_red_bold(Messages.EXCEPTION + traceback.format_exc())
     else:
         print_yellow_bold(Messages.NOTHING_TO_COMMIT)
+
+
+def commit_and_push_without_asking(repo: git.Repo, push: bool) -> bool:
+    """
+    Commit all changes, and push if asked to. Used when nobody is there to answer questions.
+    :return: False if something failed
+    """
+    install_trufflehog_git_hook(repo, ask=False)
+    if repo.is_dirty(untracked_files=True):
+        git_add_all_and_print_status(repo)
+        print_yellow_bold(Messages.COMMITTING)
+        commit = ["git", "commit", "-m", Messages.AUTO_COMMIT_MESSAGE]
+        if subprocess.run(commit, cwd=repo.working_dir, check=False).returncode != 0:
+            print_red_bold(Messages.AUTO_COMMIT_FAILED)
+            return False
+        print_yellow_bold(Messages.COMMIT_SUCCEEDED)
+    else:
+        print_yellow_bold(Messages.NOTHING_TO_COMMIT)
+
+    if not push:
+        return True
+    if "origin" not in [remote.name for remote in repo.remotes]:
+        print_red_bold(Messages.AUTO_PUSH_NO_REMOTE)
+        return False
+    # Even if there's no new commit, because an earlier push could have failed
+    print_path_yellow(Messages.PUSHING, repo.remotes.origin.url)
+    result = subprocess.run(
+        ["git", "push", "--quiet", "--set-upstream", "origin", "HEAD"],
+        cwd=repo.working_dir,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
+    if result.returncode != 0:
+        print_red_bold(Messages.PUSH_FAILED)
+        return False
+    return True
 
 
 def move_git_repo(source_path, dest_path):

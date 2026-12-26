@@ -6,6 +6,7 @@ import git
 from colorama import Fore
 
 from .ai import TOOLS
+from .auto_backup import prepare_auto_backup, update_schedule
 from .backup import (
     backup_all,
     backup_configs,
@@ -27,6 +28,7 @@ from .config import (
 )
 from .dotfiles_only import run_dotfiles_only, set_dotfiles_path, set_up_restore
 from .git_wrapper import (
+    commit_and_push_without_asking,
     create_gitignore,
     git_add_all_commit_push,
     git_set_remote,
@@ -115,6 +117,33 @@ def run_from_flag(
             os.path.join(backup_home_path, "dotfiles"), dry_run
         )
     git_add_all_commit_push(repo, dry_run=dry_run)
+
+
+def run_auto_backup(backup_home_path: str, dry_run: bool, verbose: bool) -> int:
+    """
+    Back up everything without asking anything.
+    :return: Exit code
+    """
+    dotfiles_path = os.path.join(backup_home_path, "dotfiles")
+    settings = prepare_auto_backup(backup_home_path, dotfiles_path)
+    if dry_run:
+        repo = find_backup_repo(backup_home_path, None)
+        run_from_flag("back up", "all", backup_home_path, repo, dry_run, verbose)
+        return 0
+
+    repo = set_up_backup_repo(backup_home_path, None)
+    back_up("all", backup_home_path, dry_run=dry_run, verbose=verbose, skip=True)
+    succeeded = True
+    if os.path.exists(os.path.join(dotfiles_path, ".git")):
+        # The parent repo can only commit the changes if they're committed here first
+        succeeded = commit_and_push_without_asking(
+            git.Repo(dotfiles_path), settings.push
+        )
+    succeeded = commit_and_push_without_asking(repo, settings.push) and succeeded
+    # Even if a push failed. Otherwise, the next backup would find changes in the repo that
+    # it doesn't know are from here.
+    record_matching_files(dotfiles_path, os.path.expanduser("~"))
+    return 0 if succeeded else 1
 
 
 def run_from_menu(
@@ -249,6 +278,12 @@ def run_admin_action(
     "--add-dot", default=None, help="Add a dotfile or dotfolder to config by path."
 )
 @click.option(
+    "--auto-backup",
+    is_flag=True,
+    default=False,
+    help="Back up and commit without asking anything. Used by the cron job.",
+)
+@click.option(
     "--backup-all", "backup_all_flag", is_flag=True, default=False, help="Full back up."
 )
 @click.option(
@@ -362,6 +397,13 @@ def run_admin_action(
 @click.option(
     "--no-ai", is_flag=True, default=False, help="Don't use AI for --sync-dots."
 )
+@click.option(
+    "--update-schedule",
+    "update_schedule_flag",
+    is_flag=True,
+    default=False,
+    help="Add or remove the cron job for auto-backups in the config.",
+)
 @click.option("--remote", default=None, help="Set remote URL for the git repo.")
 @click.option(
     "--verbose",
@@ -382,6 +424,7 @@ def run_admin_action(
 @copy_error_summary()
 def cli(
     add_dot,
+    auto_backup,
     backup_configs_flag,
     delete_config,
     destroy_backup,
@@ -403,6 +446,7 @@ def cli(
     sync_dots,
     ai_tool,
     no_ai,
+    update_schedule_flag,
     remote,
     verbose,
     edit,
@@ -418,6 +462,9 @@ def cli(
     safe_create_config()
     check_if_config_upgrade_needed()
     check_insecure_config_permissions()
+
+    if update_schedule_flag:
+        sys.exit(update_schedule(dry_run))
 
     # dry_run implies verbose
     verbose = verbose or dry_run
@@ -438,7 +485,7 @@ def cli(
         ("back up", "fonts"): backup_fonts_flag,
     }
     selected = next((selection for selection, flag in flags.items() if flag), None)
-    has_cli_arg = selected or no_new_backup_path_prompt or sync_dots
+    has_cli_arg = selected or no_new_backup_path_prompt or sync_dots or auto_backup
 
     if restore_dots_from_repo:
         only_dotfiles_path = set_up_restore(dots_repo, restore_dots_from_repo, dry_run)
@@ -468,7 +515,7 @@ def cli(
         sys.exit()
 
     # Start CLI
-    if not no_splash:
+    if not (no_splash or auto_backup):
         splash_screen()
 
     # Nothing has been backed up yet, so ask what to manage. Never ask in scripts. Look for
@@ -496,6 +543,8 @@ def cli(
             sys.exit(1)
         if restore_dots_from_repo:
             action = "restore"
+        elif auto_backup:
+            action = "auto back up"
         elif sync_dots:
             action = "sync"
         elif dots_repo and not action:
@@ -511,6 +560,9 @@ def cli(
                 ai_tool=False if no_ai else ai_tool,
             )
         )
+
+    if auto_backup:
+        sys.exit(run_auto_backup(get_backup_path(backup_config), dry_run, verbose))
 
     # User entered a new path, so update the config
     if new_path:

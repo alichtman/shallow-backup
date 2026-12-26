@@ -61,6 +61,7 @@ shallow_backup/
 │   ├── apply.py       # Commits the result and installs it
 │   └── record.py      # The last synced version of each file
 ├── ai.py              # Optional AI review for --sync-dots (claude, codex, muse)
+├── auto_backup.py     # --auto-backup checks, and --update-schedule (crontab)
 ├── git_wrapper.py     # Git init, commit, push, trufflehog hook installation, DotfilesRepo (git objects and refs for sync)
 ├── utils.py           # Shell commands, file ops, path helpers, condition evaluation
 ├── prompts.py         # Interactive menus (inquirer-based)
@@ -83,6 +84,8 @@ shallow_backup/
 
 For a fresh machine, use `--restore-dots-from-repo <url or path>` if the dotfiles have their own repo. Otherwise (README → "Restore a full backup"): clone the backup repo, set `backup_path` in the config to point at it, then run `shallow-backup --reinstall-dots`.
 
+**Automatic backups** (`auto_backup.py`, README → "Back up automatically"): `--update-schedule` makes the crontab match `auto-backups` in the config. It's never done implicitly, because computers can share a config. It only edits the line that ends with `# shallow-backup`, as text: python-crontab loses some variables in other people's crontabs when it writes them. The cron job runs `--auto-backup`, which must never prompt, and refuses to run if it would revert newer changes in the repo.
+
 **OS-conditional backup/reinstall** (README → "Conditional Backup and Reinstallation", implemented in `utils.py:evaluate_condition()`): Use `backup_condition` and `reinstall_condition` in the config to skip OS-specific files. Example: `"backup_condition": "uname -a | grep Darwin"` only backs up on macOS. Empty string or omitted = always run.
 
 **OS-specific paths** (`compatibility.py`): Handles platform differences — config paths (Sublime, VSCode, Terminal.app plist), font directories (`~/Library/Fonts` vs `/usr/local/share/fonts`), and application directories (`/Applications` vs `/usr/share/applications`).
@@ -97,7 +100,7 @@ For a fresh machine, use `--restore-dots-from-repo <url or path>` if the dotfile
 
 JSON config at `$SHALLOW_BACKUP_CONFIG_DIR/shallow-backup.json`, falling back to `$XDG_CONFIG_HOME/shallow-backup.json`, then `~/.config/shallow-backup.json`.
 
-Key fields: `backup_path` (optional, defaults to `$XDG_DATA_HOME/shallow-backup`), `dotfiles_path` (optional), `dotfiles` (with optional conditions), `config_mapping`, `root-gitignore`, `dotfiles-gitignore`, `ai_tool`. `write_config()` keeps the formatting of the existing file.
+Key fields: `backup_path` (optional, defaults to `$XDG_DATA_HOME/shallow-backup`), `dotfiles_path` (optional), `dotfiles` (with optional conditions), `config_mapping`, `root-gitignore`, `dotfiles-gitignore`, `ai_tool`, `auto-backups`. `write_config()` keeps the formatting of the existing file.
 
 ### Dependencies
 
@@ -105,6 +108,7 @@ Key fields: `backup_path` (optional, defaults to `$XDG_DATA_HOME/shallow-backup`
 - `inquirer` — interactive prompts
 - `colorama` — colored output
 - `gitpython` — git operations
+- `python-crontab` — validates cron intervals
 - `trufflehog` — secret detection (pre-commit hook, required)
 
 ## Code Style

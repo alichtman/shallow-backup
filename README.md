@@ -34,6 +34,7 @@ I use it to manage [my dotfiles](https://github.com/alichtman/dotfiles).
   - [Synchronize dotfiles on multiple computers](#synchronize-dotfiles-on-multiple-computers)
   - [Different dotfiles on macOS and Linux](#different-dotfiles-on-macos-and-linux)
   - [Keep a file out of the repo](#keep-a-file-out-of-the-repo)
+  - [Back up automatically](#back-up-automatically)
   - [Combine this computer's dotfiles with your repo](#combine-this-computers-dotfiles-with-your-repo)
   - [Move from a full backup to a dotfiles repo](#move-from-a-full-backup-to-a-dotfiles-repo)
 - [Full backups](#full-backups)
@@ -221,6 +222,34 @@ To back up a folder without everything in it, add a rule to `dotfiles-gitignore`
 ```
 
 If the file was committed before, also run `$ git rm --cached <file>` in the dotfiles repo. It will still be in the repo's history.
+
+#### Back up automatically
+
+Make your first backup yourself, so that you can check what's in it. Then add this to the config with `$ shallow-backup --edit`:
+
+```json
+"auto-backups": {
+	"interval": "0 9 * * *",
+	"auto-push-to-remote": false
+}
+```
+
+`interval` uses [crontab syntax](https://crontab.guru). This one is every day at 9:00. To apply it, run:
+
+```bash
+$ shallow-backup --update-schedule
+```
+
+This adds a line to your crontab, and doesn't change the rest of it. The line includes your `PATH` and variables like `GNUPGHOME`, because cron doesn't have the ones from your shell. Run it again whenever you change those or the interval, or move `shallow-backup`. To stop automatic backups, remove `auto-backups` from the config and run it again. If your computers share the config, run it on each one that should back up automatically.
+
+An automatic backup includes everything that `--backup-all` does. It commits without asking, so nobody checks for secrets that `trufflehog` doesn't find. Think about that before you turn on `auto-push-to-remote`, especially if the repo is public.
+
+- If several computers share the repo, their commits can pile up on both sides. Run `--sync-dots` to merge them. Until then, pushes from this computer fail, but its backups are still committed.
+- It doesn't back up if you pulled changes from another computer without installing them, because that would undo them. Use `--sync-dots` instead of `git pull`.
+- Pushing has to work without a password or passphrase. Cron doesn't use your `ssh-agent`.
+- If your commits are signed, signing has to work without a passphrase too.
+- On macOS, cron may need Full Disk Access to read some files. Add `/usr/sbin/cron` in System Settings > Privacy & Security. Backups are skipped while the computer is asleep.
+- Cron mails you the output, if your computer has a mail server. To check a backup yourself, run `$ shallow-backup --auto-backup`.
 
 #### Combine this computer's dotfiles with your repo
 
@@ -481,6 +510,8 @@ Usage: shallow-backup [OPTIONS]
 Options:
   --add-dot TEXT                  Add a dotfile or dotfolder to config by
                                   path.
+  --auto-backup                   Back up and commit without asking anything.
+                                  Used by the cron job.
   --backup-all                    Full back up.
   --backup-configs                Back up app config files.
   --backup-dots                   Back up dotfiles.
@@ -512,6 +543,8 @@ Options:
   --ai-tool [claude|codex|muse]   AI tool to help with --sync-dots, instead of
                                   ai_tool in the config.
   --no-ai                         Don't use AI for --sync-dots.
+  --update-schedule               Add or remove the cron job for auto-backups
+                                  in the config.
   --remote TEXT                   Set remote URL for the git repo.
   --verbose                       Print files being backed up or reinstalled.
   --edit                          Open config file in $EDITOR.

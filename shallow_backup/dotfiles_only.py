@@ -13,6 +13,7 @@ from pathlib import Path
 import git
 from colorama import Fore
 
+from .auto_backup import prepare_auto_backup
 from .backup import backup_dotfiles
 from .config import (
     ConfigKeys,
@@ -27,6 +28,7 @@ from .config import (
     write_config,
 )
 from .git_wrapper import (
+    commit_and_push_without_asking,
     create_gitignore,
     git_add_all_commit_push,
     git_set_remote,
@@ -406,6 +408,24 @@ def back_up(
     record_matching_files(dotfiles_path, os.path.expanduser("~"))
 
 
+def auto_back_up(dotfiles_path: str, dry_run: bool, verbose: bool) -> int:
+    """
+    Back up without asking anything.
+    :return: Exit code
+    """
+    settings = prepare_auto_backup(dotfiles_path, dotfiles_path)
+    if dry_run:
+        back_up(dotfiles_path, None, dry_run, verbose)
+        return 0
+    create_gitignore(dotfiles_path, ConfigKeys.DOTFILES_GITIGNORE)
+    back_up_in_place(dotfiles_path, dry_run, verbose)
+    succeeded = commit_and_push_without_asking(git.Repo(dotfiles_path), settings.push)
+    # Even if the push failed. Otherwise, the next backup would find changes in the repo that
+    # it doesn't know are from here.
+    record_matching_files(dotfiles_path, os.path.expanduser("~"))
+    return 0 if succeeded else 1
+
+
 def merge_repo_config(dotfiles_path: str) -> bool:
     """
     Install the repo's config, and keep what's only in this machine's: dotfiles_path, and the
@@ -496,7 +516,7 @@ def run_dotfiles_only(
     ai_tool: str | bool | None = None,
 ) -> int:
     """
-    :param action: "back up", "reinstall", "restore" or "sync". Shows a menu if it's None.
+    :param action: "back up", "auto back up", "reinstall", "restore" or "sync". Shows a menu if it's None.
     :return: Exit code
     """
     if not os.path.isdir(dotfiles_path):
@@ -529,6 +549,8 @@ def run_dotfiles_only(
     exit_code = 0
     if action == "back up":
         back_up(dotfiles_path, remote, dry_run, verbose)
+    elif action == "auto back up":
+        exit_code = auto_back_up(dotfiles_path, dry_run, verbose)
     elif action == "reinstall":
         reinstall(dotfiles_path, dry_run, verbose)
     elif action == "restore":
