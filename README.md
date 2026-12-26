@@ -293,7 +293,7 @@ From then on, `--backup-dots`, `--reinstall-dots`, `--sync-dots` and the interac
 - Rules in the repo's `.gitignore` are added to `dotfiles-gitignore` in the config. Make later changes there.
 - The path is saved as `dotfiles_path` in the config. If your computers share the config, keep the repo in the same place on all of them.
 
-To go back to full backups, run `$ shallow-backup` and pick "Change what to manage".
+To go back to full backups, run `$ shallow-backup --manage everything`.
 
 ### Full backups
 
@@ -322,7 +322,7 @@ To go back to full backups, run `$ shallow-backup` and pick "Change what to mana
 
 3. User installed `fonts`.
 
-It creates this in `$XDG_DATA_HOME/shallow-backup`, or `~/.local/share/shallow-backup` if you don't set `$XDG_DATA_HOME`. Change the location with `--new-path`. Backups from before this was the default stay where they are, usually in `~/shallow-backup`.
+It creates this in `$XDG_DATA_HOME/shallow-backup`, or `~/.local/share/shallow-backup` if you don't set `$XDG_DATA_HOME`. Use another directory with `--backup-path`, or move the backup with "Move backup" in the menu. Backups from before this was the default stay where they are, usually in `~/shallow-backup`.
 
 ```shell
 shallow-backup/
@@ -411,7 +411,7 @@ If you have both, `manage` chooses between them:
 - `"dotfiles"` only manages the repo in `dotfiles_path`.
 - `"everything"` manages the full backup in `backup_path`.
 
-Without `manage`, `dotfiles_path` is used, and `shallow-backup` asks you to choose the next time you run it without any flags. To change it later, pick "Change what to manage" in the menu, or use `$ shallow-backup --edit`. Each location has its own clone of your dotfiles, so run `$ shallow-backup --sync-dots` after switching. If your computers share the config, the choice applies to all of them.
+Without `manage`, `dotfiles_path` is used, and `shallow-backup` asks you to choose the next time you run it without any flags. To change it later, pick "Change what to manage" in the menu, or run `$ shallow-backup --manage everything` or `--manage dotfiles`. Each location has its own clone of your dotfiles, so run `$ shallow-backup --sync-dots` after switching. If your computers share the config, the choice applies to all of them.
 
 #### Default dotfiles
 
@@ -507,7 +507,15 @@ Each backup writes `.gitignore` from the config, so make changes there instead o
 
 ---
 
-`$ shallow-backup` opens an interactive menu. Everything in it can also be done with command line arguments, so you can use it in scripts.
+`$ shallow-backup` opens an interactive menu. Everything in it can also be done with command line arguments, so you can use it in scripts. You can pass several `--backup-*` or several `--reinstall-*` flags at once, but not both.
+
+Three flags install dotfiles from the repo:
+
+| Flag | Use it to |
+|---|---|
+| `--restore-dots-from-repo` | Set up a new computer |
+| `--reinstall-dots` | Replace this computer's dotfiles with the ones in the repo |
+| `--sync-dots` | Merge the changes on this computer and in the repo |
 
 ```shell
 Usage: shallow-backup [OPTIONS]
@@ -517,49 +525,60 @@ Usage: shallow-backup [OPTIONS]
 
   Written by Aaron Lichtman (@alichtman).
 
-Options:
-  --add-dot TEXT                  Add a dotfile or dotfolder to config by
-                                  path.
-  --auto-backup                   Back up and commit without asking anything.
-                                  Used by the cron job.
-  --backup-all                    Full back up.
-  --backup-configs                Back up app config files.
-  --backup-dots                   Back up dotfiles.
-  --backup-fonts                  Back up installed fonts.
-  --backup-packages               Back up package libraries.
-  --delete-config                 Delete config file.
-  --destroy-backup                Delete backup directory.
-  --dots-repo TEXT                Only manage the dotfiles repo in this
-                                  directory, from now on. With --remote,
-                                  clones it if needed.
-  --dry-run                       Don't change anything, just give verbose
-                                  output.
-  --new-path TEXT                 Input a new back up directory path.
-  --no-new-backup-path-prompt     Skip setting new back up directory path
-                                  prompt.
-  --no-splash                     Don't display splash screen.
-  --reinstall-all                 Full reinstallation.
-  --reinstall-configs             Reinstall configs.
-  --reinstall-dots                Reinstall dotfiles and dotfolders.
-  --reinstall-fonts               Reinstall fonts.
-  --reinstall-packages            Reinstall packages.
+Back up:
+  --backup-all       Back up everything that's managed: only the dotfiles, if
+                     --manage is dotfiles.
+  --backup-dots      Back up dotfiles.
+  --backup-configs   Back up app config files.
+  --backup-fonts     Back up installed fonts.
+  --backup-packages  Back up package libraries.
+
+Reinstall:
+  --reinstall-all       Reinstall everything that's managed.
+  --reinstall-dots      Replace this computer's dotfiles with the ones in the
+                        backup.
+  --reinstall-configs   Reinstall app config files.
+  --reinstall-fonts     Reinstall fonts.
+  --reinstall-packages  Reinstall packages.
+
+Sync dotfiles between computers:
+  --sync-dots                    Merge the changes on this computer and in the
+                                 repo, then install the result.
+  --ai-tool [claude|codex|muse]  AI tool to help with --sync-dots, instead of
+                                 ai_tool in the config.
+  --no-ai                        Don't use AI for --sync-dots.
+
+Set up:
   --restore-dots-from-repo URL|PATH
-                                  Set up a new machine from your dotfiles
+                                  Set up a new computer from your dotfiles
                                   repo. Clones a URL (to --dots-repo, if
                                   given), or uses a repo that's already on
                                   disk.
-  --sync-dots                     Merge this machine's dotfiles with the repo,
-                                  then install the result.
-  --ai-tool [claude|codex|muse]   AI tool to help with --sync-dots, instead of
-                                  ai_tool in the config.
-  --no-ai                         Don't use AI for --sync-dots.
-  --update-schedule               Add or remove the cron job for auto-backups
-                                  in the config.
-  --remote TEXT                   Set remote URL for the git repo.
-  --verbose                       Print files being backed up or reinstalled.
-  --edit                          Open config file in $EDITOR.
-  -v, --version                   Display version and author info.
-  -h, -help, --help               Show this message and exit.
+  --dots-repo PATH                Only manage the dotfiles repo in this
+                                  directory, from now on. With --remote,
+                                  clones it if needed.
+  --backup-path PATH              Manage a full backup in this directory, from
+                                  now on. Doesn't move an existing backup.
+  --manage [dotfiles|everything]  Switch between the dotfiles repo and the
+                                  full backup, if the config has both.
+  --remote URL                    Set the remote URL of the git repo.
+  --add-dot PATH                  Add a dotfile or dotfolder to the config.
+  --edit                          Open the config file in $EDITOR.
+  --delete-config                 Delete the config file.
+  --destroy-backup                Delete the backup directory.
+
+Automatic backups:
+  --update-schedule  Add or remove the cron job for auto-backups in the
+                     config.
+  --auto-backup      Back up and commit without asking anything. Used by the
+                     cron job.
+
+Other options:
+  --dry-run          Don't change anything, just give verbose output.
+  --verbose          Print files being backed up or reinstalled.
+  --no-splash        Don't display the splash screen.
+  -v, --version      Display version and author info.
+  -h, -help, --help  Show this message and exit.
 ```
 
 ### `zsh` Completions

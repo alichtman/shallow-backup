@@ -16,6 +16,8 @@ from .backup import (
     backup_packages,
 )
 from .config import (
+    MANAGE_DOTFILES,
+    MANAGE_EVERYTHING,
     ConfigKeys,
     add_dot_path_to_config,
     check_insecure_config_permissions,
@@ -34,6 +36,7 @@ from .dotfiles_only import (
     change_managed,
     run_dotfiles_only,
     set_dotfiles_path,
+    set_managed,
     set_up_restore,
 )
 from .git_wrapper import (
@@ -73,6 +76,7 @@ from .sync import record_matching_files, sync_dotfiles
 from .upgrade import check_if_config_upgrade_needed
 from .utils import (
     check_if_path_is_valid_dir,
+    contract_home,
     copy_error_summary,
     destroy_backup_dir,
     expand_to_abs_path,
@@ -113,15 +117,42 @@ def reinstall(target: str, backup_home_path: str, **options):
     functions[target](*section_paths(backup_home_path, target), **options)
 
 
+def check_flag_combination(actions: dict, locations: dict) -> None:
+    """Refuse flags that can't be used together, instead of ignoring some of them."""
+    used = [name for name, value in actions.items() if value]
+    used_locations = [name for name, value in locations.items() if value]
+    conflicts = used if len(used) > 1 else used_locations
+    if len(conflicts) < 2 and used and used_locations:
+        uses_location = used[0] in (
+            "--backup-*",
+            "--reinstall-*",
+            "--sync-dots",
+            "--auto-backup",
+        )
+        if not uses_location and used_locations != ["--dots-repo"]:
+            conflicts = used + used_locations
+    if len(conflicts) > 1:
+        raise click.UsageError(
+            Messages.CONFLICTING_FLAGS.format(flags=" and ".join(conflicts))
+        )
+
+
 def run_from_flag(
-    action: str, target: str, backup_home_path: str, repo, dry_run: bool, verbose: bool
+    action: str,
+    sections: list[str],
+    backup_home_path: str,
+    repo,
+    dry_run: bool,
+    verbose: bool,
 ):
-    """Do what a command line flag asked for, without prompting to overwrite backups."""
+    """Do what command line flags asked for, without prompting to overwrite backups."""
     if action == "reinstall":
-        reinstall(target, backup_home_path, dry_run=dry_run, verbose=verbose)
+        for section in sections:
+            reinstall(section, backup_home_path, dry_run=dry_run, verbose=verbose)
         return
-    back_up(target, backup_home_path, dry_run=dry_run, verbose=verbose, skip=True)
-    if target == "dotfiles":
+    for section in sections:
+        back_up(section, backup_home_path, dry_run=dry_run, verbose=verbose, skip=True)
+    if "all" in sections or "dotfiles" in sections:
         # The reason that dotfiles/.git is special cased, and none of the others are is because maintaining a separate git repo for dotfiles is a common use case.
         handle_separate_git_dir_in_dotfiles(
             os.path.join(backup_home_path, "dotfiles"), dry_run
@@ -138,7 +169,7 @@ def run_auto_backup(backup_home_path: str, dry_run: bool, verbose: bool) -> int:
     settings = prepare_auto_backup(backup_home_path, dotfiles_path)
     if dry_run:
         repo = find_backup_repo(backup_home_path, None)
-        run_from_flag("back up", "all", backup_home_path, repo, dry_run, verbose)
+        run_from_flag("back up", ["all"], backup_home_path, repo, dry_run, verbose)
         return 0
 
     repo = set_up_backup_repo(backup_home_path, None)
@@ -173,6 +204,10 @@ def run_from_menu(
         print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
     elif target == "manage":
         change_managed()
+    elif action == "move" and dry_run:
+        print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
+    elif action == "move":
+        path_update_prompt(get_config())
     elif target == "config":
         config_actions = {
             "edit": edit_config,
@@ -209,13 +244,15 @@ def confirm_destroy_backup(backup_home_path: str, dry_run: bool):
 
 
 def set_backup_path(backup_config: dict, new_path: str, dry_run: bool):
-    """Save a new backup path in the config. Exits if it's a file."""
-    abs_path = os.path.abspath(new_path)
+    """Use a full backup in another directory from now on. Exits if it's a file."""
+    abs_path = expand_to_abs_path(new_path)
 
     if not check_if_path_is_valid_dir(abs_path):
         sys.exit(1)
 
-    backup_config[ConfigKeys.BACKUP_PATH] = abs_path
+    backup_config[ConfigKeys.BACKUP_PATH] = contract_home(abs_path)
+    if ConfigKeys.DOTFILES_PATH in backup_config or ConfigKeys.MANAGE in backup_config:
+        backup_config[ConfigKeys.MANAGE] = MANAGE_EVERYTHING
     if dry_run:
         # The rest of the run still uses the new path, from backup_config
         print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
@@ -297,26 +334,63 @@ def run_admin_action(
         write_config(new_config)
 
 
-# custom help options
-@click.command(context_settings={"help_option_names": ["-h", "-help", "--help"]})
-@click.option(
-    "--add-dot", default=None, help="Add a dotfile or dotfolder to config by path."
+# The options in --help, by section
+HELP_SECTIONS = {
+    "Back up": (
+        "backup_all_flag",
+        "backup_dots_flag",
+        "backup_configs_flag",
+        "backup_fonts_flag",
+        "backup_packages_flag",
+    ),
+    "Reinstall": (
+        "reinstall_all_flag",
+        "reinstall_dots_flag",
+        "reinstall_configs_flag",
+        "reinstall_fonts_flag",
+        "reinstall_packages_flag",
+    ),
+    "Sync dotfiles between computers": ("sync_dots", "ai_tool", "no_ai"),
+    "Set up": (
+        "restore_dots_from_repo",
+        "dots_repo",
+        "backup_path",
+        "manage",
+        "remote",
+        "add_dot",
+        "edit",
+        "delete_config",
+        "destroy_backup",
+    ),
+    "Automatic backups": ("update_schedule_flag", "auto_backup"),
+    "Other options": ("dry_run", "verbose", "no_splash", "version"),
+}
+
+
+class CommandWithSections(click.Command):
+    """Groups the options in --help."""
+
+    def format_options(self, ctx, formatter):
+        options = {option.name: option for option in self.get_params(ctx)}
+        help_option = self.get_help_option(ctx)
+        for title, names in HELP_SECTIONS.items():
+            with formatter.section(title):
+                records = [options[name].get_help_record(ctx) for name in names]
+                if title == "Other options":
+                    records.append(help_option.get_help_record(ctx))
+                formatter.write_dl(records)
+
+
+@click.command(
+    cls=CommandWithSections,
+    context_settings={"help_option_names": ["-h", "-help", "--help"]},
 )
 @click.option(
-    "--auto-backup",
+    "--backup-all",
+    "backup_all_flag",
     is_flag=True,
     default=False,
-    help="Back up and commit without asking anything. Used by the cron job.",
-)
-@click.option(
-    "--backup-all", "backup_all_flag", is_flag=True, default=False, help="Full back up."
-)
-@click.option(
-    "--backup-configs",
-    "backup_configs_flag",
-    is_flag=True,
-    default=False,
-    help="Back up app config files.",
+    help="Back up everything that's managed: only the dotfiles, if --manage is dotfiles.",
 )
 @click.option(
     "--backup-dots",
@@ -324,6 +398,13 @@ def run_admin_action(
     is_flag=True,
     default=False,
     help="Back up dotfiles.",
+)
+@click.option(
+    "--backup-configs",
+    "backup_configs_flag",
+    is_flag=True,
+    default=False,
+    help="Back up app config files.",
 )
 @click.option(
     "--backup-fonts",
@@ -340,52 +421,25 @@ def run_admin_action(
     help="Back up package libraries.",
 )
 @click.option(
-    "--delete-config", is_flag=True, default=False, help="Delete config file."
-)
-@click.option(
-    "--destroy-backup", is_flag=True, default=False, help="Delete backup directory."
-)
-@click.option(
-    "--dots-repo",
-    default=None,
-    help="Only manage the dotfiles repo in this directory, from now on. With --remote, clones it if needed.",
-)
-@click.option(
-    "--dry-run",
-    is_flag=True,
-    default=False,
-    help="Don't change anything, just give verbose output.",
-)
-@click.option("--new-path", default=None, help="Input a new back up directory path.")
-@click.option(
-    "--no-new-backup-path-prompt",
-    is_flag=True,
-    default=False,
-    help="Skip setting new back up directory path prompt.",
-)
-@click.option(
-    "--no-splash", is_flag=True, default=False, help="Don't display splash screen."
-)
-@click.option(
     "--reinstall-all",
     "reinstall_all_flag",
     is_flag=True,
     default=False,
-    help="Full reinstallation.",
-)
-@click.option(
-    "--reinstall-configs",
-    "reinstall_configs_flag",
-    is_flag=True,
-    default=False,
-    help="Reinstall configs.",
+    help="Reinstall everything that's managed.",
 )
 @click.option(
     "--reinstall-dots",
     "reinstall_dots_flag",
     is_flag=True,
     default=False,
-    help="Reinstall dotfiles and dotfolders.",
+    help="Replace this computer's dotfiles with the ones in the backup.",
+)
+@click.option(
+    "--reinstall-configs",
+    "reinstall_configs_flag",
+    is_flag=True,
+    default=False,
+    help="Reinstall app config files.",
 )
 @click.option(
     "--reinstall-fonts",
@@ -402,16 +456,10 @@ def run_admin_action(
     help="Reinstall packages.",
 )
 @click.option(
-    "--restore-dots-from-repo",
-    metavar="URL|PATH",
-    default=None,
-    help="Set up a new machine from your dotfiles repo. Clones a URL (to --dots-repo, if given), or uses a repo that's already on disk.",
-)
-@click.option(
     "--sync-dots",
     is_flag=True,
     default=False,
-    help="Merge this machine's dotfiles with the repo, then install the result.",
+    help="Merge the changes on this computer and in the repo, then install the result.",
 )
 @click.option(
     "--ai-tool",
@@ -423,13 +471,69 @@ def run_admin_action(
     "--no-ai", is_flag=True, default=False, help="Don't use AI for --sync-dots."
 )
 @click.option(
+    "--restore-dots-from-repo",
+    metavar="URL|PATH",
+    default=None,
+    help="Set up a new computer from your dotfiles repo. Clones a URL (to --dots-repo, if given), or uses a repo that's already on disk.",
+)
+@click.option(
+    "--dots-repo",
+    metavar="PATH",
+    default=None,
+    help="Only manage the dotfiles repo in this directory, from now on. With --remote, clones it if needed.",
+)
+@click.option(
+    "--backup-path",
+    metavar="PATH",
+    default=None,
+    help="Manage a full backup in this directory, from now on. Doesn't move an existing backup.",
+)
+@click.option(
+    "--new-path", hidden=True, default=None, help="Old name of --backup-path."
+)
+@click.option(
+    "--manage",
+    type=click.Choice([MANAGE_DOTFILES, MANAGE_EVERYTHING]),
+    default=None,
+    help="Switch between the dotfiles repo and the full backup, if the config has both.",
+)
+@click.option(
+    "--remote", metavar="URL", default=None, help="Set the remote URL of the git repo."
+)
+@click.option(
+    "--add-dot",
+    metavar="PATH",
+    default=None,
+    help="Add a dotfile or dotfolder to the config.",
+)
+@click.option(
+    "--edit", is_flag=True, default=False, help="Open the config file in $EDITOR."
+)
+@click.option(
+    "--delete-config", is_flag=True, default=False, help="Delete the config file."
+)
+@click.option(
+    "--destroy-backup", is_flag=True, default=False, help="Delete the backup directory."
+)
+@click.option(
     "--update-schedule",
     "update_schedule_flag",
     is_flag=True,
     default=False,
     help="Add or remove the cron job for auto-backups in the config.",
 )
-@click.option("--remote", default=None, help="Set remote URL for the git repo.")
+@click.option(
+    "--auto-backup",
+    is_flag=True,
+    default=False,
+    help="Back up and commit without asking anything. Used by the cron job.",
+)
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    default=False,
+    help="Don't change anything, just give verbose output.",
+)
 @click.option(
     "--verbose",
     is_flag=True,
@@ -437,7 +541,7 @@ def run_admin_action(
     help="Print files being backed up or reinstalled.",
 )
 @click.option(
-    "--edit", is_flag=True, default=False, help="Open config file in $EDITOR."
+    "--no-splash", is_flag=True, default=False, help="Don't display the splash screen."
 )
 @click.option(
     "--version",
@@ -460,8 +564,9 @@ def cli(
     backup_fonts_flag,
     backup_all_flag,
     new_path,
+    backup_path,
+    manage,
     no_splash,
-    no_new_backup_path_prompt,
     backup_packages_flag,
     reinstall_all_flag,
     reinstall_configs_flag,
@@ -484,6 +589,52 @@ def cli(
 
     Written by Aaron Lichtman (@alichtman).
     """
+    backup_path = backup_path or new_path
+    # The order is the order in which they run
+    targets = {
+        "back up": {
+            "dotfiles": backup_dots_flag,
+            "packages": backup_packages_flag,
+            "fonts": backup_fonts_flag,
+            "configs": backup_configs_flag,
+            "all": backup_all_flag,
+        },
+        "reinstall": {
+            "dotfiles": reinstall_dots_flag,
+            "packages": reinstall_packages_flag,
+            "fonts": reinstall_fonts_flag,
+            "configs": reinstall_configs_flag,
+            "all": reinstall_all_flag,
+        },
+    }
+    # The sections that were selected for each action. "all" includes the others.
+    selected = {
+        action: ["all"] if flags["all"] else [name for name in SECTIONS if flags[name]]
+        for action, flags in targets.items()
+    }
+    if not version:
+        check_flag_combination(
+            {
+                "--backup-*": selected["back up"],
+                "--reinstall-*": selected["reinstall"],
+                "--sync-dots": sync_dots,
+                "--restore-dots-from-repo": restore_dots_from_repo,
+                "--auto-backup": auto_backup,
+                "--update-schedule": update_schedule_flag,
+                "--add-dot": add_dot,
+                "--edit": edit,
+                "--delete-config": delete_config,
+                "--destroy-backup": destroy_backup,
+            },
+            {
+                "--dots-repo": dots_repo,
+                "--backup-path": backup_path,
+                "--manage": manage,
+            },
+        )
+    action = next((name for name, sections in selected.items() if sections), None)
+    sections = selected[action] if action else []
+
     if auto_backup:
         start_log_entry()
 
@@ -499,26 +650,21 @@ def cli(
 
     # Process CLI args
     admin_action = any([add_dot, delete_config, destroy_backup, edit, version])
-    # If there's more than one flag, only the first one here is used
-    flags = {
-        ("reinstall", "packages"): reinstall_packages_flag,
-        ("reinstall", "configs"): reinstall_configs_flag,
-        ("reinstall", "fonts"): reinstall_fonts_flag,
-        ("reinstall", "dotfiles"): reinstall_dots_flag,
-        ("reinstall", "all"): reinstall_all_flag,
-        ("back up", "all"): backup_all_flag,
-        ("back up", "dotfiles"): backup_dots_flag,
-        ("back up", "configs"): backup_configs_flag,
-        ("back up", "packages"): backup_packages_flag,
-        ("back up", "fonts"): backup_fonts_flag,
-    }
-    selected = next((selection for selection, flag in flags.items() if flag), None)
-    has_cli_arg = selected or no_new_backup_path_prompt or sync_dots or auto_backup
+    has_cli_arg = action or sync_dots or auto_backup or backup_path or manage
 
     if restore_dots_from_repo:
         only_dotfiles_path = set_up_restore(dots_repo, restore_dots_from_repo, dry_run)
     elif dots_repo:
         only_dotfiles_path = set_dotfiles_path(dots_repo, remote, dry_run)
+    elif manage:
+        config = {**get_config(), ConfigKeys.MANAGE: manage}
+        check_managed(config)
+        needs_sync = set_managed(manage, dry_run)
+        if not (action or sync_dots or auto_backup):
+            sys.exit()
+        if needs_sync and not sync_dots:
+            sys.exit(1)
+        only_dotfiles_path = managed_dotfiles_path(config)
     else:
         only_dotfiles_path = managed_dotfiles_path(get_config())
 
@@ -542,6 +688,10 @@ def cli(
         )
         sys.exit()
 
+    if backup_path:
+        set_backup_path(backup_config, backup_path, dry_run)
+        only_dotfiles_path = None
+
     check_managed(backup_config)
 
     # Start CLI
@@ -551,8 +701,8 @@ def cli(
     # Nothing has been backed up yet, so ask what to manage. Never ask in scripts. Look for
     # the backup's repo, because the folder also exists if it only has a dotfiles repo in it.
     if (
-        (selected == ("back up", "dotfiles") or not has_cli_arg)
-        and not (only_dotfiles_path or new_path)
+        (selected["back up"] == ["dotfiles"] or not has_cli_arg)
+        and not (only_dotfiles_path or backup_path or manage)
         and ConfigKeys.MANAGE not in backup_config
         and not os.path.exists(os.path.join(get_backup_path(backup_config), ".git"))
         and sys.stdin.isatty()
@@ -569,9 +719,10 @@ def cli(
     if not dry_run:
         move_paths_to_top()
     ignored_path = config.get(ConfigKeys.BACKUP_PATH)
-    if only_dotfiles_path and ignored_path and ConfigKeys.MANAGE not in config:
+    undecided = ConfigKeys.MANAGE not in config and not manage
+    if only_dotfiles_path and ignored_path and undecided:
         # Never ask in scripts, or if a flag says what to do
-        if not (has_cli_arg or new_path or dry_run) and sys.stdin.isatty():
+        if not (has_cli_arg or dry_run) and sys.stdin.isatty():
             if change_managed(can_postpone=True):
                 sys.exit()  # Setting up the backup would change files in it before the sync
             backup_config = get_config()
@@ -584,12 +735,13 @@ def cli(
             )
 
     if only_dotfiles_path:
-        action, target = selected or (None, "dotfiles")
-        if new_path or target not in ("dotfiles", "all"):
+        if not set(sections) <= {"dotfiles", "all"}:
             print_red_bold(
                 Messages.ONLY_DOTFILES_SUPPORTED.format(path=only_dotfiles_path)
             )
             sys.exit(1)
+        if sections == ["all"]:
+            print_path_yellow(Messages.ALL_IS_ONLY_DOTFILES, only_dotfiles_path)
         if restore_dots_from_repo:
             action = "restore"
         elif auto_backup:
@@ -613,15 +765,6 @@ def cli(
     if auto_backup:
         sys.exit(run_auto_backup(get_backup_path(backup_config), dry_run, verbose))
 
-    # User entered a new path, so update the config
-    if new_path:
-        set_backup_path(backup_config, new_path, dry_run)
-
-    # User didn't enter any CLI args so prompt for path update before showing menu.
-    # Not in a dry run, because updating the path moves the backup repo.
-    elif not has_cli_arg and not dry_run:
-        path_update_prompt(backup_config)
-
     # Create backup directory and do git setup
     backup_home_path = get_backup_path(backup_config)
     if sync_dots:
@@ -638,17 +781,19 @@ def cli(
     else:
         repo = set_up_backup_repo(backup_home_path, remote)
 
-    if selected:
-        action, target = selected
-        run_from_flag(action, target, backup_home_path, repo, dry_run, verbose)
+    if action:
+        run_from_flag(action, sections, backup_home_path, repo, dry_run, verbose)
+    elif backup_path:
+        sys.exit()  # Only asked to set the path
     # No command line options, show action menu and process selected option.
     else:
+        print_path_blue(Messages.CURRENT_BACKUP_PATH, backup_home_path)
         action, _, target = main_menu_prompt().rpartition(" ")
+        sections = [target]
         run_from_menu(action, target, backup_home_path, repo, dry_run, verbose)
 
-    synced_dotfiles = action in ("back up", "reinstall") and target in (
-        "all",
-        "dotfiles",
+    synced_dotfiles = action in ("back up", "reinstall") and (
+        "all" in sections or "dotfiles" in sections
     )
     if synced_dotfiles and not dry_run:
         record_matching_files(os.path.join(backup_home_path, "dotfiles"))

@@ -140,13 +140,14 @@ def test_reinstall_all_flag(mocks, answer):
         (" Add path to config", "add_to_config_prompt"),
         (" Remove path from config", "remove_from_config_prompt"),
         (" Edit config", "edit_config"),
+        (" Move backup", "path_update_prompt"),
     ],
 )
 def test_menu(mocks, answer, choice, expected):
     answer(choice)
     run()
     names = called(mocks)
-    assert names[:2] == ["path_update_prompt", expected]
+    assert names[0] == expected
     assert ("git_add_all_commit_push" in names) is choice.startswith(" Back up")
 
 
@@ -178,10 +179,10 @@ def test_menu_passes_on_dry_run(mocks, answer, monkeypatch, action, target, args
     assert record.called is (not dry_run and target in ("all", "dotfiles"))
 
 
-def test_menu_dry_run_does_not_offer_to_move_the_backup(mocks, answer):
-    answer(" Reinstall fonts")
+def test_menu_dry_run_does_not_move_the_backup(mocks, answer):
+    answer(" Move backup")
     run("--dry-run")
-    assert called(mocks) == ["reinstall_fonts"]
+    assert called(mocks) == []
 
 
 def test_menu_dry_run_does_not_destroy_backup(sandbox, mocks, answer):
@@ -205,7 +206,7 @@ def snapshot(root):
         (["--edit"], None),
         (["--add-dot", "/bin/sh"], None),
         (["--backup-all"], None),
-        (["--backup-dots", "--new-path", "elsewhere"], None),
+        (["--backup-dots", "--backup-path", "elsewhere"], None),
         (["--backup-dots", "--remote", "url"], None),
         (["--reinstall-dots"], None),
         ([], " Back up all"),
@@ -213,7 +214,10 @@ def snapshot(root):
         ([], " Add path to config"),
         ([], " Remove path from config"),
         ([], " Edit config"),
+        ([], " Move backup"),
         ([], " Destroy backup"),
+        (["--backup-path", "elsewhere"], None),
+        (["--backup-dots", "--backup-fonts"], None),
     ],
 )
 @pytest.mark.parametrize("state", ["no directory", "no repo", "dirty repos"])
@@ -248,16 +252,17 @@ def test_dry_run_changes_no_files(sandbox, answer, monkeypatch, args, choice, st
 
 def test_dry_run_uses_the_new_path(sandbox, mocks):
     new_path = sandbox.root / "elsewhere"
-    run("--dry-run", "--new-path", str(new_path), "--backup-dots")
+    run("--dry-run", "--backup-path", str(new_path), "--backup-dots")
     mocks.backup_dotfiles.assert_called_once_with(
         str(new_path / "dotfiles"), dry_run=True, verbose=True, skip=True
     )
     assert sandbox.read_config()["backup_path"] == str(sandbox.backup)
 
 
-def test_new_path(sandbox, mocks):
+@pytest.mark.parametrize("flag", ["--backup-path", "--new-path"])
+def test_backup_path(sandbox, mocks, flag):
     new_path = sandbox.root / "elsewhere"
-    run("--new-path", str(new_path), "--backup-dots")
+    run(flag, str(new_path), "--backup-dots")
     assert sandbox.read_config()["backup_path"] == str(new_path)
     assert (new_path / ".gitignore").is_file()
 
@@ -366,3 +371,66 @@ def test_no_summary_without_copy_errors(sandbox, mocks, monkeypatch):
     (sandbox.home / ".zshrc").write_text("zsh")
     sandbox.write_config(dotfiles={".zshrc": {}, ".vimrc": {}}, config_mapping={})
     assert "incomplete" not in run("--backup-dots")
+
+
+@pytest.mark.parametrize("action", ["backup", "reinstall"])
+def test_every_section_that_was_passed_is_used(mocks, action):
+    run(f"--{action}-fonts", f"--{action}-dots", f"--{action}-configs")
+    names = [name for name in called(mocks) if name.startswith(action)]
+    # Always in the same order
+    expected = ["dotfiles", "fonts", "configs"]
+    assert names == [f"{action}_{section}" for section in expected]
+    commits = mocks.git_add_all_commit_push.call_count
+    assert commits == (1 if action == "backup" else 0)
+
+
+def test_all_includes_the_other_sections(mocks):
+    run("--backup-all", "--backup-fonts")
+    assert called(mocks) == [
+        "backup_all",
+        "handle_separate_git_dir_in_dotfiles",
+        "git_add_all_commit_push",
+    ]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--backup-dots", "--reinstall-fonts"],
+        ["--backup-dots", "--sync-dots"],
+        ["--auto-backup", "--backup-all"],
+        ["--edit", "--backup-dots"],
+        ["--destroy-backup", "--delete-config"],
+        ["--destroy-backup", "--backup-path", "elsewhere"],
+        ["--destroy-backup", "--manage", "everything"],
+        ["--restore-dots-from-repo", "url", "--backup-path", "elsewhere"],
+        ["--dots-repo", "a", "--backup-path", "b"],
+        ["--backup-path", "a", "--manage", "dotfiles"],
+    ],
+)
+def test_conflicting_flags_do_nothing(sandbox, mocks, args):
+    before = snapshot(sandbox.root)
+    assert "can't be used together" in run(*args, exit_code=2)
+    assert called(mocks) == []
+    assert snapshot(sandbox.root) == before
+
+
+def test_backup_path_alone_only_sets_the_path(sandbox, mocks, answer):
+    answer()
+    run("--backup-path", "~/full")
+    assert sandbox.read_config()["backup_path"] == "~/full"
+    assert "manage" not in sandbox.read_config()
+    assert called(mocks) == []
+
+
+def test_help_has_every_option_once():
+    names = [name for section in main.HELP_SECTIONS.values() for name in section]
+    options = [param.name for param in main.cli.params if not param.hidden]
+    assert sorted(names) == sorted(options)
+    output = run("--help")
+    assert "--new-path" not in output
+    assert "--help" in output
+
+
+def test_dropped_flag_is_refused():
+    assert "No such option" in run("--no-new-backup-path-prompt", exit_code=2)

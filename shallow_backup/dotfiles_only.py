@@ -273,20 +273,50 @@ def set_dotfiles_path(
     return dotfiles_path
 
 
+def set_managed(choice: str, dry_run: bool = False) -> bool:
+    """
+    Save whether to manage only the dotfiles repo or a full backup.
+    :return: True if the dotfiles are in another clone now, which should be synced first.
+    """
+    config = get_config()
+    old_clone = dotfiles_location(config)
+    config[ConfigKeys.MANAGE] = choice
+    if dry_run:
+        print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
+    else:
+        write_config(config)
+        if choice == MANAGE_DOTFILES:
+            print_path_blue(
+                Messages.ONLY_MANAGING_DOTFILES, config[ConfigKeys.DOTFILES_PATH]
+            )
+        else:
+            print_path_blue(Messages.NOW_MANAGING_EVERYTHING, get_backup_path(config))
+    return should_sync_after_switch(old_clone, dotfiles_location(config))
+
+
+def dotfiles_location(config: dict) -> str:
+    dotfiles_path = managed_dotfiles_path(config)
+    if dotfiles_path:
+        return expand_to_abs_path(dotfiles_path)
+    return os.path.join(get_backup_path(config), "dotfiles")
+
+
+def should_sync_after_switch(old_clone: str, new_clone: str) -> bool:
+    if old_clone == new_clone or not os.path.exists(os.path.join(new_clone, ".git")):
+        return False
+    print_yellow_bold(Messages.SYNC_AFTER_SWITCH.format(path=contract_home(new_clone)))
+    return True
+
+
 def change_managed(can_postpone: bool = False) -> bool:
     """
     Ask whether to manage only the dotfiles repo or a full backup, and save the choice.
     :return: True if the dotfiles are in another clone now, which should be synced first.
     """
     config = get_config()
-    old_path = managed_dotfiles_path(config)
-    backup_path = get_backup_path(config)
-    full_dotfiles = os.path.join(backup_path, "dotfiles")
     dotfiles_path = config.get(ConfigKeys.DOTFILES_PATH)
     choice = manage_prompt(
-        dotfiles_path,
-        contract_home(backup_path),
-        can_postpone,
+        dotfiles_path, contract_home(get_backup_path(config)), can_postpone
     )
     if choice is None:
         return False
@@ -296,23 +326,10 @@ def change_managed(can_postpone: bool = False) -> bool:
             Messages.ENTER_DOTFILES_REPO_PATH.format(default_path=default_path)
         )
         set_dotfiles_path(input().strip() or default_path, None, dry_run=False)
-    else:
-        config[ConfigKeys.MANAGE] = choice
-        write_config(config)
-        if choice == MANAGE_DOTFILES:
-            print_path_blue(Messages.ONLY_MANAGING_DOTFILES, dotfiles_path)
-        else:
-            print_path_blue(Messages.NOW_MANAGING_EVERYTHING, backup_path)
-
-    new_path = managed_dotfiles_path(get_config())
-    old_clone, new_clone = (
-        expand_to_abs_path(path) if path else full_dotfiles
-        for path in (old_path, new_path)
-    )
-    if old_clone == new_clone or not os.path.exists(os.path.join(new_clone, ".git")):
-        return False
-    print_yellow_bold(Messages.SYNC_AFTER_SWITCH.format(path=contract_home(new_clone)))
-    return True
+        return should_sync_after_switch(
+            dotfiles_location(config), dotfiles_location(get_config())
+        )
+    return set_managed(choice)
 
 
 def warn_if_not_up_to_date(dotfiles_path: str) -> None:

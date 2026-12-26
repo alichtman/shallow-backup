@@ -34,26 +34,24 @@ from .utils import (
 
 
 def path_update_prompt(config):
-    """
-    Ask user if they'd like to update the backup path or not.
-    If yes, update. If no... don't.
-    """
+    """Ask where to move the backup, and move its git repo there."""
     current_path = get_backup_path(config)
-    print_path_blue(Messages.CURRENT_BACKUP_PATH, current_path)
-    if prompt_yes_no(Messages.CONFIRM_MOVE_BACKUP, Fore.GREEN, invert=True):
-        while True:
-            print_green_bold(Messages.ENTER_BACKUP_PATH)
-            abs_path = expand_to_abs_path(input())
-
-            if not check_if_path_is_valid_dir(abs_path):
-                continue
-
-            print_path_blue(Messages.UPDATING_BACKUP_PATH, abs_path)
-            mkdir_warn_overwrite(abs_path)
-            move_git_repo(current_path, abs_path)
-            config[ConfigKeys.BACKUP_PATH] = abs_path
-            write_config(config)
+    while True:
+        print_green_bold(Messages.ENTER_BACKUP_PATH)
+        new_path = input().strip()
+        if not new_path:
             return
+        abs_path = expand_to_abs_path(new_path)
+        if not check_if_path_is_valid_dir(abs_path):
+            continue
+
+        print_path_blue(Messages.UPDATING_BACKUP_PATH, abs_path)
+        mkdir_warn_overwrite(abs_path)
+        move_git_repo(current_path, abs_path)
+        config[ConfigKeys.BACKUP_PATH] = abs_path
+        write_config(config)
+        print_yellow_bold(Messages.BACK_UP_AFTER_MOVE)
+        return
 
 
 def git_url_prompt(repo):
@@ -308,6 +306,7 @@ def main_menu_prompt():
             " Remove path from config",
             " Change what to manage",
             " Edit config",
+            " Move backup",
             " Destroy backup",
         ]
     )

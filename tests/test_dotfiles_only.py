@@ -164,7 +164,8 @@ def test_new_directory_becomes_a_repo(sandbox, answer):
 
 
 @pytest.mark.parametrize(
-    "args", [["--backup-packages"], ["--reinstall-fonts"], ["--new-path", "x"]]
+    "args",
+    [["--backup-packages"], ["--reinstall-fonts"], ["--backup-dots", "--backup-fonts"]],
 )
 def test_other_backups_are_refused(sandbox, dots, args):
     run("--dots-repo", str(dots))
@@ -1025,8 +1026,8 @@ def test_menus_can_change_what_to_manage(sandbox, dots, both, answer):
     run()
     assert sandbox.read_config()["manage"] == "everything"
 
-    # Don't move the backup, or set a remote
-    answer(" No", " No", f" {MENU}", both.dotfiles)
+    # Don't set a remote
+    answer(" No", f" {MENU}", both.dotfiles)
     assert "--sync-dots before the next backup" in run()
     config = sandbox.read_config()
     assert config["manage"] == "dotfiles"
@@ -1034,7 +1035,7 @@ def test_menus_can_change_what_to_manage(sandbox, dots, both, answer):
 
 
 def test_full_backup_can_change_to_a_new_dotfiles_repo(sandbox, first_run, answer):
-    answer(EVERYTHING, " No", " No", f" {MENU}", ONLY_DOTFILES, inputs=["~/dots"])
+    answer(EVERYTHING, " No", f" {MENU}", ONLY_DOTFILES, inputs=["~/dots"])
     run()
     config = sandbox.read_config()
     assert (config["manage"], config["dotfiles_path"]) == ("dotfiles", "~/dots")
@@ -1068,6 +1069,65 @@ def test_destroy_backup_keeps_a_dotfiles_repo_inside_it(sandbox, dots, both, ans
     set_manage(sandbox, "everything")
     git(sandbox.backup, "init", "-q")
     assert "Not deleting" in run("--destroy-backup", exit_code=1)
-    answer(" No", " Destroy backup")
+    answer(" Destroy backup")
     assert "Not deleting" in run(exit_code=1)
     assert (inside / ".git").is_dir()
+
+
+def test_manage_flag(sandbox, dots, both, answer):
+    answer()
+    before = sandbox.config_path.read_text()
+    run("--manage", "everything", "--dry-run")
+    assert sandbox.config_path.read_text() == before
+
+    run("--manage", "everything")
+    assert sandbox.read_config()["manage"] == "everything"
+    assert "--sync-dots before the next backup" in run("--manage", "dotfiles")
+    assert sandbox.read_config()["manage"] == "dotfiles"
+
+
+def test_manage_flag_does_not_back_up_to_a_clone_that_needs_a_sync(
+    sandbox, dots, both, answer
+):
+    clone = sandbox.backup / "dotfiles"
+    git(sandbox.root, "clone", "-q", str(dots), str(clone))
+    answer()
+    run("--manage", "everything", "--backup-all", exit_code=1)
+    assert not git(clone, "status", "--porcelain")
+
+
+def test_manage_flag_dry_run_previews_the_other_location(sandbox, dots, both, answer):
+    answer()
+    output = run("--manage", "everything", "--backup-dots", "--dry-run")
+    assert str(sandbox.backup) in output
+    assert "is ignored" not in output
+
+
+def test_manage_flag_needs_a_dotfiles_path(sandbox, answer):
+    answer()
+    before = sandbox.config_path.read_text()
+    assert "dotfiles_path is missing" in run("--manage", "dotfiles", exit_code=1)
+    assert sandbox.config_path.read_text() == before
+
+
+def test_backup_path_switches_to_a_full_backup(sandbox, dots, both, answer):
+    answer(" No")  # Don't set a remote
+    run("--backup-path", str(sandbox.root / "full"))
+    config = sandbox.read_config()
+    assert config["manage"] == "everything"
+    assert config["backup_path"] == str(sandbox.root / "full")
+    assert config["dotfiles_path"] == "~/dotfiles"
+
+
+def test_backup_all_says_that_it_is_only_dotfiles(sandbox, dots):
+    run("--dots-repo", str(dots))
+    assert "only manages the dotfiles in" in run("--backup-all", "--dry-run")
+    assert "only manages the dotfiles in" not in run("--backup-dots", "--dry-run")
+
+
+def test_backup_all_commits_a_separate_dotfiles_repo(sandbox, dots, both, answer):
+    set_manage(sandbox, "everything")
+    clone = sandbox.backup / "dotfiles"
+    git(sandbox.root, "clone", "-q", str(dots), str(clone))
+    answer(" No", " No", " No")  # Remote, commit the nested repo, commit the backup
+    assert "Checking for separate git repo" in run("--backup-all")

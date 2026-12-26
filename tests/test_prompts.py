@@ -30,9 +30,9 @@ def test_main_menu(answer):
         main_menu_prompt()
 
 
-def test_path_update_declined(sandbox, answer):
+def test_path_update_cancelled(sandbox, answer):
     before = sandbox.read_config()
-    answer(NO)
+    answer(inputs=[""])
     path_update_prompt(sandbox.read_config())
     assert sandbox.read_config() == before
 
@@ -43,7 +43,7 @@ def test_path_update_moves_repo_and_retries_on_a_file(sandbox, answer):
     a_file = sandbox.root / "file"
     a_file.write_text("")
     dest = sandbox.root / "moved"
-    answer(YES, inputs=[str(a_file), str(dest)])
+    answer(inputs=[str(a_file), str(dest)])
 
     path_update_prompt(sandbox.read_config())
 
@@ -56,7 +56,7 @@ def test_path_update_moves_repo_from_home_relative_path(sandbox, answer):
     git.Repo.init(sandbox.home / "shallow-backup")
     sandbox.write_config(backup_path="~/shallow-backup")
     dest = sandbox.root / "moved"
-    answer(YES, inputs=[str(dest)])
+    answer(inputs=[str(dest)])
     path_update_prompt(sandbox.read_config())
     assert (dest / ".git").is_dir()
 
