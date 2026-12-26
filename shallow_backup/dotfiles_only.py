@@ -19,6 +19,7 @@ from .config import (
     edit_config,
     get_config,
     get_config_path,
+    get_default_backup_path,
     get_default_config,
     get_default_dotfiles_path,
     write_config,
@@ -107,6 +108,9 @@ def set_dotfiles_path(new_path: str, remote: str | None, dry_run: bool) -> str:
 
     config = get_config()
     config[ConfigKeys.DOTFILES_PATH] = contract_home(dotfiles_path)
+    # Unused from now on. Keep any other path, because there may be a full backup there.
+    if config.get(ConfigKeys.BACKUP_PATH) == contract_home(get_default_backup_path()):
+        del config[ConfigKeys.BACKUP_PATH]
     # .gitignore is generated from the config, so keep the rules that are already in it
     gitignore = Path(dotfiles_path) / ".gitignore"
     if gitignore.is_file():

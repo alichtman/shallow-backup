@@ -8,6 +8,7 @@ from colorama import Fore, Style
 from .config import (
     ConfigKeys,
     add_dot_path_to_config,
+    get_backup_path,
     get_config,
     get_default_dotfiles_path,
     write_config,
@@ -34,7 +35,7 @@ def path_update_prompt(config):
     Ask user if they'd like to update the backup path or not.
     If yes, update. If no... don't.
     """
-    current_path = config[ConfigKeys.BACKUP_PATH]
+    current_path = get_backup_path(config)
     print_path_blue(Messages.CURRENT_BACKUP_PATH, current_path)
     if prompt_yes_no(Messages.CONFIRM_MOVE_BACKUP, Fore.GREEN, invert=True):
         while True:
@@ -46,7 +47,7 @@ def path_update_prompt(config):
 
             print_path_blue(Messages.UPDATING_BACKUP_PATH, abs_path)
             mkdir_warn_overwrite(abs_path)
-            move_git_repo(expand_to_abs_path(current_path), abs_path)
+            move_git_repo(current_path, abs_path)
             config[ConfigKeys.BACKUP_PATH] = abs_path
             write_config(config)
             return

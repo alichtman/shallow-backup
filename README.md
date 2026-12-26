@@ -40,6 +40,7 @@ I use it to manage [my dotfiles](https://github.com/alichtman/dotfiles).
   - [Keep your dotfiles in a separate repo](#keep-your-dotfiles-in-a-separate-repo)
   - [Restore a full backup](#restore-a-full-backup)
 - [Configuration](#configuration)
+  - [Where backups are stored](#where-backups-are-stored)
   - [Default dotfiles](#default-dotfiles)
   - [Conditional Backup and Reinstallation](#conditional-backup-and-reinstallation)
   - [Example config](#example-config)
@@ -152,7 +153,7 @@ If you use more than one computer, use `--sync-dots` instead of `--backup-dots`.
 
 #### Back up everything
 
-To also back up packages, fonts and app configs, choose **Everything** when you're asked what to manage, or run `$ shallow-backup --backup-all`. These backups go in `~/shallow-backup`, with one folder for each type. See [Full backups](#full-backups).
+To also back up packages, fonts and app configs, choose **Everything** when you're asked what to manage, or run `$ shallow-backup --backup-all`. These backups go in `~/.local/share/shallow-backup`, with one folder for each type. See [Full backups](#full-backups).
 
 ### Recipes
 
@@ -229,7 +230,7 @@ $ shallow-backup --dots-repo ~/dotfiles
 
 If they don't, use the path of a new folder, and then run `$ shallow-backup --backup-dots`.
 
-If the repo is in `~/shallow-backup/dotfiles`, move it first. This is the default location, but any other works too:
+If the repo is in an old `~/shallow-backup/dotfiles`, move it first. This is the default location, but any other works too:
 
 ```bash
 $ mkdir -p ~/.local/share/shallow-backup
@@ -237,7 +238,7 @@ $ mv ~/shallow-backup/dotfiles ~/.local/share/shallow-backup/dotfiles
 $ shallow-backup --dots-repo ~/.local/share/shallow-backup/dotfiles
 ```
 
-From then on, `--backup-dots`, `--reinstall-dots`, `--sync-dots` and the interactive menu work directly on that git repo. There is no parent `~/shallow-backup` directory, and packages, fonts and app configs are left alone.
+From then on, `--backup-dots`, `--reinstall-dots`, `--sync-dots` and the interactive menu work directly on that git repo. There is no parent backup directory, and packages, fonts and app configs are left alone.
 
 - Backing up only replaces the paths in your config, so other files in the repo are safe. Files you delete from a backed up folder are also deleted from the repo, but a dotfile that doesn't exist on this computer stays in it.
 - Rules in the repo's `.gitignore` are added to `dotfiles-gitignore` in the config. Make later changes there.
@@ -271,7 +272,7 @@ To go back to full backups, remove `dotfiles_path` from the config with `$ shall
 
 3. User installed `fonts`.
 
-It creates this in `~/shallow-backup`. Change the location with `--new-path`.
+It creates this in `$XDG_DATA_HOME/shallow-backup`, or `~/.local/share/shallow-backup` if you don't set `$XDG_DATA_HOME`. Change the location with `--new-path`. Backups from before this was the default stay where they are, usually in `~/shallow-backup`.
 
 ```shell
 shallow-backup/
@@ -320,7 +321,7 @@ To set up a nested repo:
 3. Stop tracking the dotfiles in the parent repo, and turn the `dotfiles` folder into its own repo. No files are deleted:
 
    ```bash
-   $ cd ~/shallow-backup
+   $ cd ~/.local/share/shallow-backup
    $ git rm -r --cached dotfiles
    $ cd dotfiles
    $ git init
@@ -331,7 +332,7 @@ From then on, backups offer to commit and push the dotfiles repo first, and then
 
 #### Restore a full backup
 
-1. Clone the backup repo to `~/shallow-backup`. If your dotfiles have [their own repo](#keep-your-dotfiles-in-a-separate-repo) inside it, also clone that one, to `~/shallow-backup/dotfiles`.
+1. Clone the backup repo to `~/.local/share/shallow-backup`. If your dotfiles have [their own repo](#keep-your-dotfiles-in-a-separate-repo) inside it, also clone that one, to the `dotfiles` folder in it.
 2. Copy your config from `dotfiles/.config/shallow-backup.json` in the backup to `~/.config/shallow-backup.json`, or to `$XDG_CONFIG_HOME` if you set it. Check that `backup_path` in it is the directory you cloned to, not the `dotfiles` folder inside it.
 3. Run `$ shallow-backup --reinstall-all`, or `--reinstall-dots` for only the dotfiles.
 
@@ -346,6 +347,13 @@ If you'd like to modify which files are backed up, you can edit the `JSON` confi
 1. `$SHALLOW_BACKUP_CONFIG_DIR/shallow-backup.json`
 2. `$XDG_CONFIG_HOME/shallow-backup.json`
 3. `~/.config/shallow-backup.json`
+
+#### Where backups are stored
+
+You only need one of these keys:
+
+- `dotfiles_path` is the path of a dotfiles repo. If it's set, `shallow-backup` only manages that repo, and ignores `backup_path`.
+- `backup_path` is the path of a full backup. The default is `$XDG_DATA_HOME/shallow-backup`, or `~/.local/share/shallow-backup`.
 
 #### Default dotfiles
 
@@ -396,7 +404,7 @@ Here's a short example config. This one only backs up and installs `kitty`'s con
 
 ```json
 {
-	"backup_path": "~/shallow-backup",
+	"backup_path": "~/.local/share/shallow-backup",
 	"lowest_supported_version": "5.0.0a",
 	"dotfiles": {
 		".config/kitty": {

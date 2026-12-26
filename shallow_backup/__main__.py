@@ -19,6 +19,7 @@ from .config import (
     check_insecure_config_permissions,
     delete_config_file,
     edit_config,
+    get_backup_path,
     get_config,
     get_config_path,
     safe_create_config,
@@ -217,7 +218,17 @@ def run_admin_action(
         else:
             delete_config_file()
     elif destroy_backup:
-        backup_home_path = expand_to_abs_path(get_config()[ConfigKeys.BACKUP_PATH])
+        backup_home_path = get_backup_path(get_config())
+        dotfiles_path = os.path.join(backup_home_path, "dotfiles")
+        # Both are here by default, so this can be a dotfiles repo without a full backup,
+        # if the config that had dotfiles_path was deleted.
+        if os.path.exists(os.path.join(dotfiles_path, ".git")) and not os.path.exists(
+            os.path.join(backup_home_path, ".git")
+        ):
+            print_red_bold(
+                Messages.NOT_DELETING_DOTFILES_REPO.format(path=dotfiles_path)
+            )
+            sys.exit(1)
         if dry_run:
             print_path_yellow(Messages.DRY_RUN_DESTROY_BACKUP, backup_home_path)
         else:
@@ -458,13 +469,12 @@ def cli(
     if not no_splash:
         splash_screen()
 
-    # Nothing has been backed up yet, so ask what to manage. Never ask in scripts.
+    # Nothing has been backed up yet, so ask what to manage. Never ask in scripts. Look for
+    # the backup's repo, because the folder also exists if it only has a dotfiles repo in it.
     if (
         (selected == ("back up", "dotfiles") or not has_cli_arg)
         and not (only_dotfiles_path or new_path)
-        and not os.path.exists(
-            expand_to_abs_path(backup_config[ConfigKeys.BACKUP_PATH])
-        )
+        and not os.path.exists(os.path.join(get_backup_path(backup_config), ".git"))
         and sys.stdin.isatty()
     ):
         chosen_path, restore_dots_from_repo = first_run_prompt()
@@ -510,7 +520,7 @@ def cli(
         path_update_prompt(backup_config)
 
     # Create backup directory and do git setup
-    backup_home_path = expand_to_abs_path(backup_config[ConfigKeys.BACKUP_PATH])
+    backup_home_path = get_backup_path(backup_config)
     if sync_dots:
         # Before anything below regenerates .gitignore: sync needs a clean repo.
         sys.exit(

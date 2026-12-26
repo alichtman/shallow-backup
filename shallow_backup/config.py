@@ -14,7 +14,7 @@ from .printing import (
     print_path_red,
     print_red_bold,
 )
-from .utils import contract_home, safe_mkdir, strip_home
+from .utils import contract_home, expand_to_abs_path, safe_mkdir, strip_home
 
 
 class ConfigKeys:
@@ -45,12 +45,24 @@ def get_xdg_config_path() -> str:
     )
 
 
-def get_default_dotfiles_path() -> str:
-    """Where a dotfiles repo goes by default: in $XDG_DATA_HOME, or ~/.local/share if it isn't set."""
+def get_default_backup_path() -> str:
+    """Where a full backup goes by default: in $XDG_DATA_HOME, or ~/.local/share if it isn't set."""
     data_home = environ.get("XDG_DATA_HOME") or path.join(
         path.expanduser("~"), ".local", "share"
     )
-    return path.join(data_home, "shallow-backup", "dotfiles")
+    return path.join(data_home, "shallow-backup")
+
+
+def get_default_dotfiles_path() -> str:
+    """Where a dotfiles repo goes by default. It's where a full backup has its dotfiles, too."""
+    return path.join(get_default_backup_path(), "dotfiles")
+
+
+def get_backup_path(config: dict) -> str:
+    """Absolute path of the full backup. The key is optional, and unused if DOTFILES_PATH is set."""
+    return expand_to_abs_path(
+        config.get(ConfigKeys.BACKUP_PATH) or get_default_backup_path()
+    )
 
 
 @lru_cache(maxsize=1)
@@ -130,7 +142,7 @@ def add_config_value(text: str, key: str, value) -> str:
 def get_default_config() -> dict:
     """Returns a default, platform specific config."""
     return {
-        ConfigKeys.BACKUP_PATH: "~/shallow-backup",
+        ConfigKeys.BACKUP_PATH: contract_home(get_default_backup_path()),
         ConfigKeys.DOTFILES: {
             ".bash_profile": {
                 ConfigKeys.BACKUP_CONDITION: "",

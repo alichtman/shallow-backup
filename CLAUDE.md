@@ -88,7 +88,7 @@ For a fresh machine, use `--restore-dots-from-repo <url or path>` if the dotfile
 
 JSON config at `$SHALLOW_BACKUP_CONFIG_DIR/shallow-backup.json`, falling back to `$XDG_CONFIG_HOME/shallow-backup.json`, then `~/.config/shallow-backup.json`.
 
-Key fields: `backup_path`, `dotfiles_path` (optional), `dotfiles` (with optional conditions), `config_mapping`, `root-gitignore`, `dotfiles-gitignore`, `ai_tool`. `write_config()` keeps the formatting of the existing file.
+Key fields: `backup_path` (optional, defaults to `$XDG_DATA_HOME/shallow-backup`), `dotfiles_path` (optional), `dotfiles` (with optional conditions), `config_mapping`, `root-gitignore`, `dotfiles-gitignore`, `ai_tool`. `write_config()` keeps the formatting of the existing file.
 
 ### Dependencies
 

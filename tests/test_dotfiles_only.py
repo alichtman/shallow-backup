@@ -226,6 +226,41 @@ def test_first_run_with_everything(sandbox, first_run, answer):
     run("--backup-dots")
 
 
+def test_first_run_with_a_new_config(sandbox, first_run, answer):
+    """backup_path is unused, so it's only kept if it isn't the default."""
+    sandbox.config_path.unlink()
+    answer(ONLY_DOTFILES, " No", " No", inputs=[""])
+    run("--backup-dots")
+    assert "backup_path" not in sandbox.read_config()
+
+    # The backup folder exists now, but there's no full backup in it, so it asks again
+    run("--delete-config")
+    answer(None)
+    run("--backup-dots", exit_code=1)
+    run("--destroy-backup", exit_code=1)
+    assert (sandbox.home / DEFAULT / ".zshrc").read_text() == "new"
+
+
+def test_custom_backup_path_is_kept(sandbox, dots):
+    run("--dots-repo", str(dots))
+    assert sandbox.read_config()["backup_path"] == str(sandbox.backup)
+
+
+@pytest.mark.parametrize("data_home", [None, "data"])
+def test_full_backup_without_a_path_in_the_config(
+    sandbox, first_run, answer, monkeypatch, data_home
+):
+    if data_home:
+        monkeypatch.setenv("XDG_DATA_HOME", str(sandbox.home / data_home))
+    config = sandbox.read_config()
+    del config["backup_path"]
+    sandbox.config_path.write_text(json.dumps(config))
+    answer(EVERYTHING, " No", " No")
+    run("--backup-dots")
+    backup = sandbox.home / (data_home or ".local/share") / "shallow-backup"
+    assert (backup / "dotfiles" / ".zshrc").read_text() == "new"
+
+
 def test_first_run_opens_the_dotfiles_menu(sandbox, first_run, answer, monkeypatch):
     opened = []
     monkeypatch.setattr(
