@@ -78,6 +78,15 @@ def dotfiles_only_here(config: dict, repo_config: dict) -> list[str]:
     ]
 
 
+def print_dotfiles(message: str, entries: list[str]) -> None:
+    home = os.path.expanduser("~")
+    print_yellow_bold(message)
+    print_list_pretty(
+        [contract_home(os.path.join(home, entry)) for entry in entries],
+        color=Fore.YELLOW,
+    )
+
+
 def add_missing_settings(config: dict, other: dict) -> None:
     """Add the dotfiles and .gitignore rules that are only in the other config."""
     for entry, options in other[ConfigKeys.DOTFILES].items():
@@ -111,14 +120,7 @@ def use_repo_config(repo_config_path: str, dry_run: bool) -> None:
                 sys.exit(1)
         only_here = dotfiles_only_here(config, repo_config)
         if only_here:
-            print_yellow_bold(Messages.DOTFILES_ONLY_HERE)
-            print_list_pretty(
-                [
-                    contract_home(os.path.join(os.path.expanduser("~"), entry))
-                    for entry in only_here
-                ],
-                color=Fore.YELLOW,
-            )
+            print_dotfiles(Messages.DOTFILES_ONLY_HERE, only_here)
         if dry_run:
             sys.exit()
         keep = True
@@ -370,6 +372,21 @@ def reinstall(dotfiles_path: str, dry_run: bool, verbose: bool) -> None:
         record_matching_files(dotfiles_path, home)
 
 
+def offer_sync(dotfiles_path: str) -> bool:
+    """After restoring, ask to add the dotfiles that the repo's config doesn't have yet."""
+    repo_config = Path(dotfiles_path, config_repo_path())
+    if not repo_config.is_file():
+        return False
+    only_here = dotfiles_only_here(get_config(), json.loads(repo_config.read_text()))
+    if not only_here:
+        return False
+    print_dotfiles(Messages.NOT_IN_REPO_YET, only_here)
+    if sys.stdin.isatty() and prompt_yes_no(Messages.CONFIRM_SYNC, Fore.GREEN):
+        return True
+    print_yellow_bold(Messages.SYNC_LATER)
+    return False
+
+
 def keep_local_settings(old_config: dict, keep_dotfiles: bool) -> None:
     """
     Installing the repo's config replaces ours. Put back what isn't in the repo yet:
@@ -442,4 +459,6 @@ def run_dotfiles_only(
         )
     if not dry_run:
         keep_local_settings(old_config, keep_dotfiles=action == "restore")
+        if action == "restore" and not exit_code and offer_sync(dotfiles_path):
+            return run_dotfiles_only(dotfiles_path, "sync", ai_tool=ai_tool)
     return exit_code or 0

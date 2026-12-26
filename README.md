@@ -227,12 +227,15 @@ If you already back up dotfiles on a computer, you can still set it up from your
 
 ```bash
 $ shallow-backup --restore-dots-from-repo <url of your dotfiles repo>
-$ shallow-backup --sync-dots
 ```
 
-The first command uses the config in the repo. If this computer backs up dotfiles that aren't in it, it lists them and asks if you want to keep them. The old config is saved next to the new one, as `shallow-backup.json.bak`. It also asks before replacing any files that are different.
+This uses the config in the repo. If this computer backs up dotfiles that aren't in it:
 
-The second command adds the dotfiles you kept to the repo, so that your other computers get them too.
+1. It lists them, and asks if you want to keep them. The old config is saved next to the new one, as `shallow-backup.json.bak`.
+2. It installs the dotfiles from the repo, and asks before replacing any files that are different.
+3. It offers to add the ones you kept to the repo, so that your other computers get them too. This is a normal [sync](#synchronize-dotfiles-on-multiple-computers), so you see the changes before anything is committed. To do it later, run `$ shallow-backup --sync-dots`.
+
+Restoring only changes this computer. Nothing is added to the repo unless you sync.
 
 If you'd rather keep this computer's version of some files, say no to replacing them, and then run `--sync-dots`. The first sync has to guess which side is newer, so look at the changes before you commit them.
 

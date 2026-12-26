@@ -123,6 +123,9 @@ class Messages:
     DOTFILES_ONLY_HERE = (
         "This computer also backs up these, which aren't in the repo's config:"
     )
+    NOT_IN_REPO_YET = "These are only on this computer so far:"
+    CONFIRM_SYNC = "Add them to the repo now?"
+    SYNC_LATER = "Run --sync-dots to add them to the repo."
     CHOOSE_CONFIG = "What should this computer back up?"
     CONFIG_NOT_CHANGED = "The config on this computer wasn't changed."
     SAVED_OLD_CONFIG = "Saved the old config to:"

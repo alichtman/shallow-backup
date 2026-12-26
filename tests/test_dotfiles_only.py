@@ -442,9 +442,11 @@ def test_restore_with_an_existing_config(
     sandbox, machine_with_config, answer, choice, kept
 ):
     old_config = sandbox.config_path.read_text()
-    answer(choice)
+    later = [" No"] if kept else []  # Don't sync now
+    answer(choice, *later)
     output = run("--restore-dots-from-repo", machine_with_config)
     assert "~/.mine" in output
+    assert ("Run --sync-dots" in output) == kept
     assert ".gone" not in output  # It isn't on this machine
     config = sandbox.read_config()
     assert (".mine" in config["dotfiles"]) == kept
@@ -457,7 +459,7 @@ def test_restore_with_an_existing_config(
         old_config
     )
 
-    answer()
+    answer(*later)
     run("--restore-dots-from-repo", machine_with_config)  # Safe to repeat
     assert sandbox.read_config() == config
 
@@ -465,13 +467,28 @@ def test_restore_with_an_existing_config(
 def test_restore_then_sync_shares_the_kept_dotfiles(
     sandbox, machine_with_config, answer
 ):
-    answer(KEEP)
+    answer(KEEP, " No")
     run("--restore-dots-from-repo", machine_with_config)
     output = run("--sync-dots", "--dry-run")
     from_machine = output.split("From this machine")[1]
     assert sandbox.config_path.name in from_machine
     assert ".mine" in from_machine
     assert "From the repo" not in output
+
+
+def test_restore_can_sync_the_kept_dotfiles(
+    sandbox, machine_with_config, answer, monkeypatch
+):
+    synced = []
+
+    def sync(path, **_):
+        synced.append((path, ".mine" in sandbox.read_config()["dotfiles"]))
+        return 0
+
+    monkeypatch.setattr("shallow_backup.dotfiles_only.sync_dotfiles", sync)
+    answer(KEEP, " Yes")
+    run("--restore-dots-from-repo", machine_with_config)
+    assert synced == [(str(sandbox.home / DEFAULT), True)]
 
 
 @pytest.mark.parametrize("args", [[], ["--dry-run"]])
