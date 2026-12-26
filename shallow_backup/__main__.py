@@ -23,6 +23,7 @@ from .config import (
     get_backup_path,
     get_config,
     get_config_path,
+    move_paths_to_top,
     safe_create_config,
     write_config,
 )
@@ -541,6 +542,8 @@ def cli(
     if only_dotfiles_path:
         ignored_path = get_config().get(ConfigKeys.BACKUP_PATH)
         if ignored_path:
+            if not dry_run:
+                move_paths_to_top()
             print_yellow_bold(
                 Messages.BACKUP_PATH_IGNORED.format(
                     dotfiles_path=only_dotfiles_path, backup_path=ignored_path

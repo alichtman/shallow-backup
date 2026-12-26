@@ -46,6 +46,10 @@ class ConfigKeys:
     LOWEST_SUPPORTED_VERSION = "lowest_supported_version"
 
 
+# They go first in the config, in this order
+PATH_KEYS = (ConfigKeys.DOTFILES_PATH, ConfigKeys.BACKUP_PATH)
+
+
 def get_xdg_config_path() -> str:
     """Returns path to $SHALLOW_BACKUP_CONFIG_DIR (if set), $XDG_CONFIG_HOME, or ~/.config if none of those exist."""
     return (
@@ -124,11 +128,7 @@ def write_config(config, formatting_from: str | None = None) -> None:
         with open(formatting_from) as file:
             existing = file.read()
     indent = re.search(r"^([ \t]+)\S", existing, re.MULTILINE)
-    paths = {
-        key: config[key]
-        for key in (ConfigKeys.DOTFILES_PATH, ConfigKeys.BACKUP_PATH)
-        if key in config
-    }
+    paths = {key: config[key] for key in PATH_KEYS if key in config}
     text = json.dumps(
         {**paths, **config},
         indent=indent.group(1) if indent else 4,
@@ -144,6 +144,17 @@ def parse_config(contents: bytes) -> dict:
     except ValueError:
         return {}
     return config if isinstance(config, dict) else {}
+
+
+def move_paths_to_top() -> None:
+    """If the config has both paths, make sure that they're next to each other at the top."""
+    config = get_config()
+    if all(key in config for key in PATH_KEYS) and tuple(config)[:2] != PATH_KEYS:
+        try:
+            write_config(config)
+        except PermissionError:
+            return  # It's only cosmetic
+        print_path_blue(Messages.MOVED_CONFIG_PATHS, get_config_path())
 
 
 def add_config_value(text: str, key: str, value) -> str:

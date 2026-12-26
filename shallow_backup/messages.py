@@ -102,6 +102,7 @@ class Messages:
 
     # Dotfiles-only mode
     ONLY_MANAGING_DOTFILES = "shallow-backup now only manages:"
+    MOVED_CONFIG_PATHS = "Moved dotfiles_path and backup_path to the top of:"
     BACKUP_PATH_IGNORED = (
         "The config has both dotfiles_path and backup_path, so only the dotfiles in "
         "{dotfiles_path} are managed. backup_path ({backup_path}) is ignored.\n"
