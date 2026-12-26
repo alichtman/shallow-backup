@@ -881,6 +881,7 @@ def test_backup_ends_with_a_summary_of_copy_errors(sandbox, dots, answer):
     (sandbox.home / ".linuxrc").symlink_to(sandbox.home / "gone")
     answer(" No")  # Don't commit
     output = run("--backup-dots", exit_code=1)
-    assert " - ~/.linuxrc" in output.partition("This backup is incomplete")[2]
+    summary = output.partition("This backup is incomplete")[2]
+    assert " - ~/.linuxrc (kept the copy from an earlier backup)" in summary
     assert (dots / ".zshrc").read_text() == "new"
     assert (dots / ".linuxrc").read_text() == "only on linux"

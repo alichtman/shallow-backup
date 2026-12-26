@@ -9,7 +9,6 @@ import os
 import shutil
 import sys
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import git
 from colorama import Fore
@@ -34,7 +33,6 @@ from .git_wrapper import (
 )
 from .messages import Messages
 from .printing import (
-    print_dry_run_copy_info,
     print_list_pretty,
     print_path_blue,
     print_path_yellow,
@@ -380,13 +378,6 @@ def exit_if_backed_up_folder_contains(dotfiles_path: str) -> None:
             sys.exit(1)
 
 
-def remove_path(path: Path) -> None:
-    if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
-    elif path.exists() or path.is_symlink():
-        path.unlink()
-
-
 def back_up_in_place(dotfiles_path: str, dry_run: bool, verbose: bool) -> None:
     """
     Update the repo's copy of every dotfile in the config. Unlike a backup to a parent
@@ -394,27 +385,9 @@ def back_up_in_place(dotfiles_path: str, dry_run: bool, verbose: bool) -> None:
     don't exist on this machine.
     """
     exit_if_backed_up_folder_contains(dotfiles_path)
-    if dry_run:
-        backup_dotfiles(dotfiles_path, dry_run=True, verbose=True)
-        return
-
-    # Copy everything before replacing anything: installed dotfiles can be symlinks to the
-    # files in the repo.
-    with TemporaryDirectory(dir=dotfiles_path, prefix=".shallow-backup-") as staging:
-        backup_dotfiles(staging, skip=True)
-        # Sorted, so that a folder is replaced before the paths inside it
-        for entry in sorted(map(os.path.normpath, get_config()[ConfigKeys.DOTFILES])):
-            staged = Path(staging, to_repo_path(entry))
-            if not staged.exists():
-                continue
-            dest = Path(dotfiles_path, to_repo_path(entry))
-            if verbose:
-                print_dry_run_copy_info(
-                    os.path.join(os.path.expanduser("~"), entry), str(dest)
-                )
-            remove_path(dest)
-            safe_mkdir(dest.parent)
-            shutil.move(staged, dest)
+    backup_dotfiles(
+        dotfiles_path, dry_run=dry_run, verbose=verbose, skip=True, replace_all=False
+    )
 
 
 def back_up(

@@ -8,7 +8,7 @@ from pathlib import Path
 from re import fullmatch
 from shlex import split
 from shutil import Error as CopytreeError
-from shutil import copyfile, copytree, rmtree
+from shutil import copyfile, copytree, move, rmtree
 
 from colorama import Fore
 
@@ -128,16 +128,40 @@ def safe_mkdir(directory):
     os.makedirs(directory, exist_ok=True)
 
 
-def mkdir_overwrite(path):
+def remove_path(path: str | Path) -> None:
+    """Delete a file, symlink or directory, if it exists."""
+    if os.path.isdir(path) and not os.path.islink(path):
+        # Nothing can be deleted from a read-only directory
+        for directory, _, _ in os.walk(path):
+            os.chmod(directory, 0o700)
+        rmtree(path)
+    elif os.path.lexists(path):
+        os.remove(path)
+
+
+def replace_path(source: str | Path, dest: str | Path) -> None:
+    """Move source to dest, replacing anything that's there."""
+    if os.path.isdir(source) and not os.path.islink(source):
+        # A read-only directory can't be moved
+        os.chmod(source, os.stat(source).st_mode | 0o700)
+    remove_path(dest)
+    safe_mkdir(Path(dest).parent)
+    move(source, dest)
+
+
+def mkdir_overwrite(path, keep: str | None = None):
     """
     Makes a new directory, destroying the contents of the dir at path, if it exits.
     Ensures .git and .gitignore files inside of directory are not delected.
+    :param keep: Absolute path of something else in the directory that isn't deleted
     """
     if os.path.isdir(path):
         dirs = []
         files = []
         for file in os.listdir(path):
             full_path = os.path.join(path, file)
+            if os.path.abspath(full_path) == keep:
+                continue
             # Allow dotfiles to be a sub-repo, and protect img folder.
             if full_path.endswith(
                 (".git", ".gitignore", "README.md", "img", ".pre-commit-config.yaml")
@@ -153,9 +177,17 @@ def mkdir_overwrite(path):
             os.remove(file)
 
         for directory in dirs:
-            rmtree(directory)
+            remove_path(directory)
     else:
         os.makedirs(path)
+
+
+def confirm_erase_dir(path: str) -> None:
+    """Exit unless the user agrees to erase the directory."""
+    print_path_red(Messages.DIRECTORY_EXISTS, path)
+    if not prompt_yes_no(Messages.CONFIRM_ERASE_DIR, Fore.RED):
+        print_red_bold(Messages.NOT_DELETING_DATA)
+        sys.exit()
 
 
 def mkdir_warn_overwrite(path):
@@ -164,12 +196,8 @@ def mkdir_warn_overwrite(path):
     """
     subdirs = ["dotfiles", "packages", "fonts", "configs"]
     if os.path.exists(path) and path.split("/")[-1] in subdirs:
-        print_path_red(Messages.DIRECTORY_EXISTS, path)
-        if prompt_yes_no(Messages.CONFIRM_ERASE_DIR, Fore.RED):
-            mkdir_overwrite(path)
-        else:
-            print_red_bold(Messages.NOT_DELETING_DATA)
-            sys.exit()
+        confirm_erase_dir(path)
+        mkdir_overwrite(path)
     elif not os.path.exists(path):
         os.makedirs(path)
         print_path_blue(Messages.CREATED_DIRECTORY, path)
@@ -216,8 +244,8 @@ def get_abs_path_subfiles(directory: str) -> list:
     return file_paths
 
 
-# Paths that couldn't be copied during this run
-copy_errors: list[str] = []
+# Paths that couldn't be copied during this run, and if the backup still has an older copy
+copy_errors: dict[str, bool] = {}
 
 
 @contextmanager
@@ -236,13 +264,14 @@ def copy_error_summary():
     finally:
         if copy_errors:
             print_red_bold(Messages.BACKUP_INCOMPLETE.format(count=len(copy_errors)))
-            for path in sorted(copy_errors):
-                print_red(f" - {contract_home(path)}")
+            for path, has_old_copy in sorted(copy_errors.items()):
+                note = Messages.KEPT_OLD_COPY if has_old_copy else ""
+                print_red(f" - {contract_home(path)}{note}")
             print_red_bold(Messages.BACKUP_INCOMPLETE_FIX)
 
 
 def report_copy_error(src: str, error) -> None:
-    copy_errors.append(str(src))
+    copy_errors[str(src)] = False
     print_path_red(Messages.COPY_ERROR, src)
     print_red(Messages.COPY_ERROR_REASON.format(error=error))
 
