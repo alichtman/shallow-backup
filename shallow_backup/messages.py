@@ -95,7 +95,9 @@ class Messages:
         "Enter a new directory, or the path of your dotfiles repo (default: "
         "{default_path}):"
     )
-    ENTER_DOTFILES_REPO_URL = "Enter the URL of your dotfiles repo:"
+    ENTER_EXISTING_REPO = (
+        "Enter the URL of your dotfiles repo, or its path if it's on this computer:"
+    )
     ENTER_CLONE_PATH = "Enter a directory to clone it to (default: {default_path}):"
 
     # Dotfiles-only mode
@@ -119,6 +121,7 @@ class Messages:
         "Use --sync-dots to merge dotfiles, or --dots-repo to change the repo. To start "
         "over with the config in your dotfiles repo, run --delete-config first."
     )
+    NOT_A_GIT_REPO = "ERROR: {path} isn't a git repo."
     NOT_A_CLONE = (
         "ERROR: {path} already exists, and isn't a clone of {url}\n"
         "Choose another directory with --dots-repo."

@@ -24,6 +24,7 @@ from .printing import (
 from .utils import (
     check_if_path_is_valid_dir,
     expand_to_abs_path,
+    find_local_repo,
     mkdir_warn_overwrite,
 )
 
@@ -163,8 +164,9 @@ def remove_from_config_prompt():
 def first_run_prompt() -> tuple[str | None, str | None]:
     """
     Ask what to manage, before anything has been backed up.
-    :return: (path for a dotfiles repo, URL to set up this computer from). The URL is None
-             for a first backup, and both are None for a full backup.
+    :return: (path for a dotfiles repo, URL or path to set up this computer from). The first
+             is None for a repo that's already on disk, the second for a first backup, and
+             both for a full backup.
     """
     new_repo = " Just my dotfiles, in their own git repo"
     existing_repo = " Set up this computer from a dotfiles repo I already have"
@@ -189,12 +191,14 @@ def first_run_prompt() -> tuple[str | None, str | None]:
         sys.exit(1)
     default_path = get_default_dotfiles_path()
     if answers["choice"] == existing_repo:
-        url = ""
-        while not url:
-            print_green_bold(Messages.ENTER_DOTFILES_REPO_URL)
-            url = input().strip()
+        source = ""
+        while not source:
+            print_green_bold(Messages.ENTER_EXISTING_REPO)
+            source = input().strip()
+        if find_local_repo(source):
+            return None, source
         print_green_bold(Messages.ENTER_CLONE_PATH.format(default_path=default_path))
-        return input().strip() or default_path, url
+        return input().strip() or default_path, source
     if answers["choice"] == new_repo:
         print_green_bold(
             Messages.ENTER_DOTFILES_REPO_PATH.format(default_path=default_path)

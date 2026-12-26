@@ -282,7 +282,7 @@ def new_machine(sandbox, dots, monkeypatch):
         "shallow_backup.dotfiles_only.sys",
         SimpleNamespace(stdin=terminal, exit=sys.exit),
     )
-    return str(url)
+    return url.as_uri()
 
 
 def test_restore(sandbox, new_machine, answer):
@@ -292,6 +292,58 @@ def test_restore(sandbox, new_machine, answer):
     assert sandbox.read_config()["dotfiles_path"] == f"~/{DEFAULT}"
     assert_no_parent(sandbox)
     run("--restore-dots-from-repo", new_machine)  # Safe to repeat
+
+
+@pytest.fixture
+def repo_on_disk(sandbox, new_machine):
+    (sandbox.root / "remote").rename(sandbox.home / "mydots")
+    return sandbox.home / "mydots"
+
+
+def test_restore_from_a_path(sandbox, repo_on_disk, answer, monkeypatch):
+    answer()
+    monkeypatch.chdir(sandbox.home)
+    for path in ("mydots", "~/mydots/", str(repo_on_disk)):  # Safe to repeat
+        run("--restore-dots-from-repo", path)
+    assert (sandbox.home / ".zshrc").read_text() == "old"
+    assert sandbox.read_config()["dotfiles_path"] == "~/mydots"
+    assert git(repo_on_disk, "status", "--porcelain") == ""
+    assert not (sandbox.home / DEFAULT).exists()
+
+
+def test_restore_from_a_path_to_another_directory(sandbox, repo_on_disk, answer):
+    answer()
+    run("--restore-dots-from-repo", "~/mydots", "--dots-repo", "~/dots")
+    assert sandbox.read_config()["dotfiles_path"] == "~/dots"
+    assert git(sandbox.home / "dots", "remote", "get-url", "origin").strip() == str(
+        repo_on_disk
+    )
+
+
+def test_restore_from_a_bare_repo(sandbox, repo_on_disk, answer):
+    """It has no files to use where it is, so it's cloned."""
+    git(sandbox.home, "clone", "-q", "--bare", str(repo_on_disk), "bare.git")
+    answer()
+    run("--restore-dots-from-repo", "~/bare.git")
+    assert (sandbox.home / ".zshrc").read_text() == "old"
+    assert sandbox.read_config()["dotfiles_path"] == f"~/{DEFAULT}"
+
+
+def test_restore_refuses_a_folder_that_is_not_a_repo(sandbox, new_machine):
+    (sandbox.home / "folder").mkdir()
+    output = run("--restore-dots-from-repo", "~/folder", exit_code=1)
+    assert "isn't a git repo" in output
+    assert "dotfiles_path" not in sandbox.read_config()
+
+
+def test_first_run_can_restore_from_a_path(sandbox, repo_on_disk, answer, monkeypatch):
+    terminal = SimpleNamespace(isatty=lambda: True)
+    monkeypatch.setattr(main, "sys", SimpleNamespace(stdin=terminal, exit=sys.exit))
+    sandbox.backup.rmdir()
+    answer(EXISTING_REPO, inputs=["~/mydots"])  # Doesn't ask where to clone it
+    run()
+    assert (sandbox.home / ".zshrc").read_text() == "old"
+    assert sandbox.read_config()["dotfiles_path"] == "~/mydots"
 
 
 def test_restore_to_another_directory(sandbox, new_machine, answer):

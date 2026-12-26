@@ -129,7 +129,9 @@ $ shallow-backup --restore-dots-from-repo <url of your dotfiles repo>
 
 Or run `$ shallow-backup` and choose **Set up this computer from a dotfiles repo I already have**.
 
-This clones the repo, uses the `shallow-backup` config in it, and installs your dotfiles. If any files on the computer are different from the ones in the repo, it lists them and asks before replacing them.
+If you've already cloned it, use its path instead of the URL, like `--restore-dots-from-repo ~/dotfiles`. `shallow-backup` keeps using the repo where it is, and doesn't pull first.
+
+This clones the repo if needed, uses the `shallow-backup` config in it, and installs your dotfiles. If any files on the computer are different from the ones in the repo, it lists them and asks before replacing them.
 
 Files outside your home directory, like `/etc/zshenv`, usually need root to install. They're listed at the end so that you can copy them yourself. In the repo, they're in a folder that starts with `:`, like `:etc/zshenv`.
 
@@ -447,41 +449,44 @@ Usage: shallow-backup [OPTIONS]
   Written by Aaron Lichtman (@alichtman).
 
 Options:
-  --add-dot TEXT                 Add a dotfile or dotfolder to config by path.
-  --backup-all                   Full back up.
-  --backup-configs               Back up app config files.
-  --backup-dots                  Back up dotfiles.
-  --backup-fonts                 Back up installed fonts.
-  --backup-packages              Back up package libraries.
-  --delete-config                Delete config file.
-  --destroy-backup               Delete backup directory.
-  --dots-repo TEXT               Only manage the dotfiles repo in this
-                                 directory, from now on. With --remote, clones
-                                 it if needed.
-  --dry-run                      Don't change anything, just give verbose
-                                 output.
-  --new-path TEXT                Input a new back up directory path.
-  --no-new-backup-path-prompt    Skip setting new back up directory path
-                                 prompt.
-  --no-splash                    Don't display splash screen.
-  --reinstall-all                Full reinstallation.
-  --reinstall-configs            Reinstall configs.
-  --reinstall-dots               Reinstall dotfiles and dotfolders.
-  --reinstall-fonts              Reinstall fonts.
-  --reinstall-packages           Reinstall packages.
-  --restore-dots-from-repo URL   Set up a new machine: clone your dotfiles
-                                 repo (to --dots-repo, if given) and install
-                                 it.
-  --sync-dots                    Merge this machine's dotfiles with the repo,
-                                 then install the result.
-  --ai-tool [claude|codex|muse]  AI tool to help with --sync-dots, instead of
-                                 ai_tool in the config.
-  --no-ai                        Don't use AI for --sync-dots.
-  --remote TEXT                  Set remote URL for the git repo.
-  --verbose                      Print files being backed up or reinstalled.
-  --edit                         Open config file in $EDITOR.
-  -v, --version                  Display version and author info.
-  -h, -help, --help              Show this message and exit.
+  --add-dot TEXT                  Add a dotfile or dotfolder to config by
+                                  path.
+  --backup-all                    Full back up.
+  --backup-configs                Back up app config files.
+  --backup-dots                   Back up dotfiles.
+  --backup-fonts                  Back up installed fonts.
+  --backup-packages               Back up package libraries.
+  --delete-config                 Delete config file.
+  --destroy-backup                Delete backup directory.
+  --dots-repo TEXT                Only manage the dotfiles repo in this
+                                  directory, from now on. With --remote,
+                                  clones it if needed.
+  --dry-run                       Don't change anything, just give verbose
+                                  output.
+  --new-path TEXT                 Input a new back up directory path.
+  --no-new-backup-path-prompt     Skip setting new back up directory path
+                                  prompt.
+  --no-splash                     Don't display splash screen.
+  --reinstall-all                 Full reinstallation.
+  --reinstall-configs             Reinstall configs.
+  --reinstall-dots                Reinstall dotfiles and dotfolders.
+  --reinstall-fonts               Reinstall fonts.
+  --reinstall-packages            Reinstall packages.
+  --restore-dots-from-repo URL|PATH
+                                  Set up a new machine from your dotfiles
+                                  repo. Clones a URL (to --dots-repo, if
+                                  given), or uses a repo that's already on
+                                  disk.
+  --sync-dots                     Merge this machine's dotfiles with the repo,
+                                  then install the result.
+  --ai-tool [claude|codex|muse]   AI tool to help with --sync-dots, instead of
+                                  ai_tool in the config.
+  --no-ai                         Don't use AI for --sync-dots.
+  --remote TEXT                   Set remote URL for the git repo.
+  --verbose                       Print files being backed up or reinstalled.
+  --edit                          Open config file in $EDITOR.
+  -v, --version                   Display version and author info.
+  -h, -help, --help               Show this message and exit.
 ```
 
 ### `zsh` Completions

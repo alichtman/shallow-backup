@@ -58,6 +58,7 @@ from .utils import (
     check_if_path_is_valid_dir,
     contract_home,
     expand_to_abs_path,
+    find_local_repo,
     get_abs_path_subfiles,
     safe_mkdir,
 )
@@ -120,13 +121,26 @@ def set_dotfiles_path(new_path: str, remote: str | None, dry_run: bool) -> str:
     return dotfiles_path
 
 
-def set_up_restore(new_path: str | None, url: str, dry_run: bool) -> str:
+def set_up_restore(new_path: str | None, source: str, dry_run: bool) -> str:
     """
-    Clone the dotfiles repo to a new machine, and use its config. Can be run again if it was
+    Get the dotfiles repo on a new machine, and use its config. Can be run again if it was
     interrupted.
+    :param new_path: Where to clone the repo.
+    :param source: URL or path of the repo. A repo on disk is used where it is, unless there's
+                   a new_path.
     :return: Absolute path of the dotfiles repo.
     """
-    dotfiles_path = expand_to_abs_path(new_path or get_default_dotfiles_path())
+    local_path = expand_to_abs_path(source)
+    if os.path.isdir(local_path):
+        try:
+            git.Repo(local_path)
+        except git.InvalidGitRepositoryError:
+            print_red_bold(Messages.NOT_A_GIT_REPO.format(path=local_path))
+            sys.exit(1)
+        source = local_path
+    dotfiles_path = expand_to_abs_path(
+        new_path or find_local_repo(source) or get_default_dotfiles_path()
+    )
     config = get_config()
     current_path = config.get(ConfigKeys.DOTFILES_PATH)
     if config != get_default_config() and (
@@ -135,7 +149,11 @@ def set_up_restore(new_path: str | None, url: str, dry_run: bool) -> str:
         print_red_bold(Messages.ALREADY_SET_UP.format(config_path=get_config_path()))
         sys.exit(1)
 
-    if os.path.isdir(dotfiles_path) and os.listdir(dotfiles_path):
+    if (
+        dotfiles_path != source
+        and os.path.isdir(dotfiles_path)
+        and os.listdir(dotfiles_path)
+    ):
         try:
             urls = [
                 remote.url
@@ -144,11 +162,11 @@ def set_up_restore(new_path: str | None, url: str, dry_run: bool) -> str:
             ]
         except git.InvalidGitRepositoryError:
             urls = []
-        if url not in urls:
-            print_red_bold(Messages.NOT_A_CLONE.format(path=dotfiles_path, url=url))
+        if source not in urls:
+            print_red_bold(Messages.NOT_A_CLONE.format(path=dotfiles_path, url=source))
             sys.exit(1)
 
-    set_dotfiles_path(dotfiles_path, url, dry_run)
+    set_dotfiles_path(dotfiles_path, source, dry_run)
     if not os.path.isfile(os.path.join(dotfiles_path, config_repo_path())):
         print_yellow_bold(Messages.NO_CONFIG_IN_REPO)
     return dotfiles_path

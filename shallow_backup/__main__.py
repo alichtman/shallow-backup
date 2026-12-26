@@ -331,9 +331,9 @@ def run_admin_action(
 )
 @click.option(
     "--restore-dots-from-repo",
-    metavar="URL",
+    metavar="URL|PATH",
     default=None,
-    help="Set up a new machine: clone your dotfiles repo (to --dots-repo, if given) and install it.",
+    help="Set up a new machine from your dotfiles repo. Clones a URL (to --dots-repo, if given), or uses a repo that's already on disk.",
 )
 @click.option(
     "--sync-dots",

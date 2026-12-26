@@ -72,7 +72,7 @@ shallow_backup/
 
 **Multi-system sync** (`sync.py`, README → "Synchronize dotfiles on multiple computers"): `--sync-dots` does a per-file three-way merge between the installed dotfiles, `HEAD` of the dotfiles repo, and the last synced version of each file, which is recorded in the local ref `refs/shallow-backup/synced`. `make_plan()` only reads; nothing changes until the user approves. `--backup-dots` and `--reinstall-dots` update the record for files that are identical on both sides. Don't tell users to run `--backup-dots` on a machine that is behind the repo: it silently reverts newer changes.
 
-For a fresh machine, use `--restore-dots-from-repo <url>` if the dotfiles have their own repo. Otherwise (README → "Restore a full backup"): clone the backup repo, set `backup_path` in the config to point at it, then run `shallow-backup --reinstall-dots`.
+For a fresh machine, use `--restore-dots-from-repo <url or path>` if the dotfiles have their own repo. Otherwise (README → "Restore a full backup"): clone the backup repo, set `backup_path` in the config to point at it, then run `shallow-backup --reinstall-dots`.
 
 **OS-conditional backup/reinstall** (README → "Conditional Backup and Reinstallation", implemented in `utils.py:evaluate_condition()`): Use `backup_condition` and `reinstall_condition` in the config to skip OS-specific files. Example: `"backup_condition": "uname -a | grep Darwin"` only backs up on macOS. Empty string or omitted = always run.
 
@@ -80,7 +80,7 @@ For a fresh machine, use `--restore-dots-from-repo <url>` if the dotfiles have t
 
 **Secret detection** (README → "Secrets and safety", `git_wrapper.py:install_trufflehog_git_hook()`): `trufflehog` pre-commit hook runs before every commit. `.gitignore` files (configured via `root-gitignore` and `dotfiles-gitignore` config keys) exclude `.ssh/` and `.pypirc` by default.
 
-**Dotfiles-only mode** (`dotfiles_only.py`, README → "Getting Started"): `--dots-repo`, or the question on the first run (`first_run_prompt()`, only in a terminal, which also offers to restore from a repo), saves `dotfiles_path` in the config. `--restore-dots-from-repo <url>` clones the repo, uses its config and installs it on a new machine. Every action then works directly on that repo, and `backup_path` is ignored. Backups only replace configured paths, never the whole directory.
+**Dotfiles-only mode** (`dotfiles_only.py`, README → "Getting Started"): `--dots-repo`, or the question on the first run (`first_run_prompt()`, only in a terminal, which also offers to restore from a repo), saves `dotfiles_path` in the config. `--restore-dots-from-repo <url or path>` clones the repo (or uses one on disk where it is), uses its config and installs it on a new machine. Every action then works directly on that repo, and `backup_path` is ignored. Backups only replace configured paths, never the whole directory.
 
 **Nested dotfiles repo** (`git_wrapper.py:handle_separate_git_dir_in_dotfiles()`): If `dotfiles/` contains its own `.git`, it's treated as a submodule (README → "Keep your dotfiles in a separate repo"). `shallow-backup` prompts to commit/push the nested repo first before handling the parent.
 
