@@ -885,3 +885,22 @@ def test_backup_ends_with_a_summary_of_copy_errors(sandbox, dots, answer):
     assert " - ~/.linuxrc (kept the copy from an earlier backup)" in summary
     assert (dots / ".zshrc").read_text() == "new"
     assert (dots / ".linuxrc").read_text() == "only on linux"
+
+
+def test_ignored_backup_path_is_explained(sandbox, dots, answer):
+    answer()
+    # The backup_path of the sandbox isn't the default, so it's kept
+    run("--dots-repo", str(dots))
+    config = sandbox.read_config()
+    assert list(config)[:2] == ["dotfiles_path", "backup_path"]
+    output = run("--backup-dots", "--dry-run")
+    assert f"backup_path ({sandbox.backup}) is ignored" in output
+
+    del config["backup_path"]
+    sandbox.config_path.write_text(json.dumps(config))
+    assert "is ignored" not in run("--backup-dots", "--dry-run")
+
+
+def test_backup_path_is_not_ignored_without_dotfiles_path(sandbox, answer):
+    answer()
+    assert "is ignored" not in run("--backup-dots", "--dry-run")

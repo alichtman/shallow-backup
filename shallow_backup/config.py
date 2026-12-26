@@ -113,7 +113,8 @@ def get_config() -> dict:
 
 def write_config(config, formatting_from: str | None = None) -> None:
     """
-    Write to config file, keeping the formatting of the existing one.
+    Write to config file, keeping the formatting of the existing one. The paths go first, next
+    to each other, because one of them can make the other one unused.
     :param formatting_from: Use the formatting of this file instead.
     """
     config_path = get_config_path()
@@ -123,8 +124,13 @@ def write_config(config, formatting_from: str | None = None) -> None:
         with open(formatting_from) as file:
             existing = file.read()
     indent = re.search(r"^([ \t]+)\S", existing, re.MULTILINE)
+    paths = {
+        key: config[key]
+        for key in (ConfigKeys.DOTFILES_PATH, ConfigKeys.BACKUP_PATH)
+        if key in config
+    }
     text = json.dumps(
-        config,
+        {**paths, **config},
         indent=indent.group(1) if indent else 4,
         ensure_ascii=existing.isascii(),
     )
