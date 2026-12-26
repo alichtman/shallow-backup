@@ -306,12 +306,15 @@ class DotfilesRepo:
     def store(self, contents: bytes) -> str:
         return self.text("hash-object", "-w", "--stdin", stdin=contents)
 
-    def store_files(self, paths: list[str]) -> list[str]:
+    def hash_files(self, paths: list[str], store: bool) -> list[str]:
+        """The object IDs of files. Their contents are only saved in the repo if store is
+        True."""
         stdin = b"\n".join(os.fsencode(path) for path in paths)
         if not stdin:
             return []
+        write = ["-w"] if store else []
         return self.text(
-            "hash-object", "-w", "--no-filters", "--stdin-paths", stdin=stdin
+            "hash-object", *write, "--no-filters", "--stdin-paths", stdin=stdin
         ).split("\n")
 
     def write_tree(self, tree: Tree) -> str:
@@ -372,8 +375,12 @@ def read_machine(
     home: str,
     tracked: set[str],
     ignore_patterns: list[str],
+    only_tracked: bool = False,
 ) -> Machine:
-    """Read the installed dotfiles and store their contents in the repo's object database."""
+    """
+    Read the installed dotfiles and store their contents in the repo's object database.
+    :param only_tracked: Leave out files that aren't tracked, and don't store anything.
+    """
     found: dict[str, str] = {}
     blocked: dict[str, str] = {}
     seen_dirs: set[str] = set()
@@ -421,8 +428,10 @@ def read_machine(
         found.pop(path, None)
         blocked.pop(path, None)
 
-    paths = list(found)
-    oids = repo.store_files([installed_path(path, home) for path in paths])
+    paths = [path for path in found if path in tracked or not only_tracked]
+    oids = repo.hash_files(
+        [installed_path(path, home) for path in paths], store=not only_tracked
+    )
     files = {path: File(found[path], oid) for path, oid in zip(paths, oids)}
     return Machine(files, blocked)
 
@@ -680,7 +689,7 @@ def record_repo_config(dotfiles_path: str) -> None:
         synced = repo.synced_tree()
         synced.pop(path, None)
         committed = repo.dotfiles_tree("HEAD").get(path)
-        [oid] = repo.store_files([os.path.join(dotfiles_path, path)])
+        [oid] = repo.hash_files([os.path.join(dotfiles_path, path)], store=False)
         if committed and committed.oid == oid:
             synced[path] = committed
         record_sync(repo, synced)
@@ -700,7 +709,9 @@ def record_matching_files(
         repo = DotfilesRepo(dotfiles_path)
         head = repo.dotfiles_tree("HEAD")
         entries = [to_repo_path(entry) for entry in get_config()[ConfigKeys.DOTFILES]]
-        here = read_machine(repo, entries, home, set(head), []).files
+        # Files that differ from the repo's aren't recorded, and may be private, like .ssh.
+        # So don't save their contents in the repo.
+        here = read_machine(repo, entries, home, set(head), [], only_tracked=True).files
         synced = repo.synced_tree()
         synced.update({p: f for p, f in here.items() if head.get(p) == f})
         record_sync(repo, synced)

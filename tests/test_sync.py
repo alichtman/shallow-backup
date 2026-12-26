@@ -363,6 +363,22 @@ def test_unreadable_files_are_not_deleted(env):
         (env.home / ".dir").chmod(0o755)
 
 
+@pytest.mark.parametrize("gitignore", ["", ".ssh\n"])
+def test_record_does_not_store_files_that_are_not_in_the_repo(env, gitignore):
+    config = config_text([".ssh", ".zshrc", ".vimrc"], ignore=[".ssh"])
+    in_repo = {CONFIG: config, ".zshrc": "same\n", ".vimrc": "old\n"}
+    env.commit({**in_repo, ".gitignore": gitignore})
+    env.install({**in_repo, ".vimrc": "new\n", ".ssh/id": "private key\n"})
+    before = env.git("cat-file", "--batch-all-objects", "--batch-check")
+
+    env.record()
+    synced = env.git("ls-tree", "-r", "--name-only", sync.SYNCED_REF).splitlines()
+    assert synced == [CONFIG, ".zshrc"]
+    after = env.git("cat-file", "--batch-all-objects", "--batch-check")
+    added = set(after.splitlines()) - set(before.splitlines())
+    assert not [line for line in added if " blob " in line]
+
+
 def test_ignored_files_and_nested_repos_are_skipped(env):
     simple(env, {".dir/b": "b\n", ".gitignore": "secret\n"}, ignore=[".dir/history"])
     env.install({f".dir/{name}": "x\n" for name in ("secret", "history", "new")})
