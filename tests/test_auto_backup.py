@@ -105,7 +105,7 @@ def run_scheduled_command(crontab):
 def test_the_scheduled_command_runs(sandbox, crontab, monkeypatch):
     """With a space and a % in the paths."""
     monkeypatch.setenv("XDG_DATA_HOME", "/a 100%/b")
-    monkeypatch.setenv("XDG_CACHE_HOME", str(sandbox.root / "50% cache"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(sandbox.root / "50% state"))
     script = sandbox.bin / "shallow-backup"
     script.write_text(
         '#!/bin/sh\necho "$XDG_DATA_HOME|$1|$(command -v trufflehog)"\necho error >&2\n'
@@ -113,7 +113,7 @@ def test_the_scheduled_command_runs(sandbox, crontab, monkeypatch):
     sandbox.stub("trufflehog")
     configure(sandbox, **{"auto-backups": {"interval": "@daily"}})
     run("--update-schedule")
-    log = sandbox.root / "50% cache" / "shallow-backup" / "auto-backup.log"
+    log = sandbox.root / "50% state" / "shallow-backup" / "auto-backup.log"
     entry = f"/a 100%/b|--auto-backup|{sandbox.bin}/trufflehog\nerror\n"
     for runs in (1, 2):
         assert run_scheduled_command(crontab) == ""

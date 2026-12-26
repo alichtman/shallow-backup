@@ -66,6 +66,7 @@ XDG_DEFAULTS = {
     "XDG_CONFIG_HOME": "~/.config",
     "XDG_DATA_HOME": "~/.local/share",
     "XDG_CACHE_HOME": "~/.cache",
+    "XDG_STATE_HOME": "~/.local/state",
 }
 
 
@@ -113,8 +114,10 @@ def get_settings(config: dict) -> Settings | None:
 
 def log_path() -> Path:
     """Where the cron job writes its output."""
-    cache_home = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
-    return Path(cache_home, "shallow-backup", "auto-backup.log")
+    state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
+        "~/.local/state"
+    )
+    return Path(state_home, "shallow-backup", "auto-backup.log")
 
 
 def start_log_entry() -> None:
