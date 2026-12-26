@@ -16,8 +16,8 @@ from .backup import (
     backup_packages,
 )
 from .config import (
-    MANAGE_DOTFILES,
-    MANAGE_EVERYTHING,
+    MANAGE_ALL,
+    MANAGE_DOTFILES_ONLY,
     ConfigKeys,
     add_dot_path_to_config,
     check_insecure_config_permissions,
@@ -252,7 +252,7 @@ def set_backup_path(backup_config: dict, new_path: str, dry_run: bool):
 
     backup_config[ConfigKeys.BACKUP_PATH] = contract_home(abs_path)
     if ConfigKeys.DOTFILES_PATH in backup_config or ConfigKeys.MANAGE in backup_config:
-        backup_config[ConfigKeys.MANAGE] = MANAGE_EVERYTHING
+        backup_config[ConfigKeys.MANAGE] = MANAGE_ALL
     if dry_run:
         # The rest of the run still uses the new path, from backup_config
         print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
@@ -390,7 +390,7 @@ class CommandWithSections(click.Command):
     "backup_all_flag",
     is_flag=True,
     default=False,
-    help="Back up everything that's managed: only the dotfiles, if --manage is dotfiles.",
+    help="Back up everything that's managed: only the dotfiles, if manage is dotfiles_only.",
 )
 @click.option(
     "--backup-dots",
@@ -493,7 +493,7 @@ class CommandWithSections(click.Command):
 )
 @click.option(
     "--manage",
-    type=click.Choice([MANAGE_DOTFILES, MANAGE_EVERYTHING]),
+    type=click.Choice([MANAGE_DOTFILES_ONLY, MANAGE_ALL]),
     default=None,
     help="Switch between the dotfiles repo and the full backup, if the config has both.",
 )
@@ -741,7 +741,7 @@ def cli(
         )
     else:
         print_path_blue(
-            Messages.MODE_EVERYTHING, contract_home(get_backup_path(backup_config))
+            Messages.MODE_ALL, contract_home(get_backup_path(backup_config))
         )
 
     if only_dotfiles_path:

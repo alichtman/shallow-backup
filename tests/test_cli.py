@@ -404,10 +404,10 @@ def test_all_includes_the_other_sections(mocks):
         ["--edit", "--backup-dots"],
         ["--destroy-backup", "--delete-config"],
         ["--destroy-backup", "--backup-path", "elsewhere"],
-        ["--destroy-backup", "--manage", "everything"],
+        ["--destroy-backup", "--manage", "all"],
         ["--restore-dots-from-repo", "url", "--backup-path", "elsewhere"],
         ["--dots-repo", "a", "--backup-path", "b"],
-        ["--backup-path", "a", "--manage", "dotfiles"],
+        ["--backup-path", "a", "--manage", "dotfiles_only"],
     ],
 )
 def test_conflicting_flags_do_nothing(sandbox, mocks, args):

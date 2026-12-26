@@ -69,7 +69,7 @@ class Messages:
 
     # Prompts
     MODE_DOTFILES = "Managing just your dotfiles, in:"
-    MODE_EVERYTHING = "Managing a full backup, in:"
+    MODE_ALL = "Managing a full backup, in:"
     ENTER_BACKUP_PATH = "Move it to (leave empty to cancel):"
     NO_BACKUP_TO_MOVE = "ERROR: There is no backup in {path}"
     NOT_MOVING_HOME = (
@@ -128,14 +128,14 @@ class Messages:
         "If your computers share this config, the choice applies to all of them.\n"
         'To change it later, pick "Change what to manage" in the menu.'
     )
-    NOW_MANAGING_EVERYTHING = "shallow-backup now manages a full backup in:"
+    NOW_MANAGING_ALL = "shallow-backup now manages a full backup in:"
     SYNC_AFTER_SWITCH = (
         "{path} is another clone of your dotfiles, and may be out of date. Run "
         "shallow-backup --sync-dots before the next backup."
     )
     INVALID_MANAGE = (
-        'ERROR: manage is {value} in the config, but it has to be "dotfiles" or '
-        '"everything". Change it with --edit.'
+        'ERROR: manage is {value} in the config, but it has to be "dotfiles_only" or '
+        '"all". Change it with --edit.'
     )
     MANAGE_WITHOUT_DOTFILES_PATH = (
         "ERROR: Can't manage only the dotfiles, because dotfiles_path is missing in the "
@@ -143,7 +143,7 @@ class Messages:
     )
     ONLY_DOTFILES_SUPPORTED = (
         "ERROR: shallow-backup only manages the dotfiles in {path}\n"
-        "To back up anything else, switch to a full backup with --manage everything."
+        "To back up anything else, switch to a full backup with --manage all."
     )
     NOT_DELETING_DOTFILES_REPO = (
         "ERROR: Not deleting your dotfiles repo. Delete it yourself if you're sure: "

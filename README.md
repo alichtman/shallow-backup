@@ -154,7 +154,7 @@ If you use more than one computer, use `--sync-dots` instead of `--backup-dots`.
 
 #### Back up everything
 
-To also back up packages, fonts and app configs, choose **Everything** when you're asked what to manage, or run `$ shallow-backup --backup-all`. These backups go in `~/.local/share/shallow-backup`, with one folder for each type. See [Full backups](#full-backups).
+To also back up packages, fonts and app configs, choose **All** when you're asked what to manage, or run `$ shallow-backup --backup-all`. These backups go in `~/.local/share/shallow-backup`, with one folder for each type. See [Full backups](#full-backups).
 
 ### Recipes
 
@@ -293,7 +293,7 @@ From then on, `--backup-dots`, `--reinstall-dots`, `--sync-dots` and the interac
 - Rules in the repo's `.gitignore` are added to `dotfiles-gitignore` in the config. Make later changes there.
 - The path is saved as `dotfiles_path` in the config. If your computers share the config, keep the repo in the same place on all of them.
 
-To go back to full backups, run `$ shallow-backup --manage everything`.
+To go back to full backups, run `$ shallow-backup --manage all`.
 
 ### Full backups
 
@@ -403,15 +403,15 @@ If you'd like to modify which files are backed up, you can edit the `JSON` confi
 
 You only need one of these paths:
 
-- `dotfiles_path` is the path of a dotfiles repo. If it's set, `shallow-backup` only manages that repo, unless `manage` is `"everything"`.
+- `dotfiles_path` is the path of a dotfiles repo. If it's set, `shallow-backup` only manages that repo, unless `manage` is `"all"`.
 - `backup_path` is the path of a full backup. The default is `$XDG_DATA_HOME/shallow-backup`, or `~/.local/share/shallow-backup`.
 
 If you have both, `manage` chooses between them:
 
-- `"dotfiles"` only manages the repo in `dotfiles_path`.
-- `"everything"` manages the full backup in `backup_path`.
+- `"dotfiles_only"` only manages the repo in `dotfiles_path`.
+- `"all"` manages the full backup in `backup_path`.
 
-Without `manage`, `dotfiles_path` is used, and `shallow-backup` asks you to choose the next time you run it without any flags. To change it later, pick "Change what to manage" in the menu, or run `$ shallow-backup --manage everything` or `--manage dotfiles`. Each location has its own clone of your dotfiles, so run `$ shallow-backup --sync-dots` after switching. If your computers share the config, the choice applies to all of them.
+Without `manage`, `dotfiles_path` is used, and `shallow-backup` asks you to choose the next time you run it without any flags. To change it later, pick "Change what to manage" in the menu, or run `$ shallow-backup --manage all` or `--manage dotfiles_only`. Each location has its own clone of your dotfiles, so run `$ shallow-backup --sync-dots` after switching. If your computers share the config, the choice applies to all of them.
 
 #### Default dotfiles
 
@@ -527,7 +527,7 @@ Usage: shallow-backup [OPTIONS]
 
 Back up:
   --backup-all       Back up everything that's managed: only the dotfiles, if
-                     --manage is dotfiles.
+                     manage is dotfiles_only.
   --backup-dots      Back up dotfiles.
   --backup-configs   Back up app config files.
   --backup-fonts     Back up installed fonts.
@@ -559,7 +559,7 @@ Set up:
                                   clones it if needed.
   --backup-path PATH              Manage a full backup in this directory, from
                                   now on. Doesn't move an existing backup.
-  --manage [dotfiles|everything]  Switch between the dotfiles repo and the
+  --manage [dotfiles_only|all]    Switch between the dotfiles repo and the
                                   full backup, if the config has both.
   --remote URL                    Set the remote URL of the git repo.
   --add-dot PATH                  Add a dotfile or dotfolder to the config.
