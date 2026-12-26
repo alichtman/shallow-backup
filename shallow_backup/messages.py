@@ -253,6 +253,51 @@ class Messages:
     NOT_OVERWRITING_USER_DATA = "Exiting to prevent accidental deletion of user data."
     MOVING_GIT_REPO = "Moving git repo to new location."
 
+    # Automatic backups
+    AUTO_BACKUPS_INVALID = (
+        'ERROR: auto-backups in the config has to look like {"interval": "0 9 * * *"}'
+    )
+    AUTO_BACKUPS_INVALID_INTERVAL = (
+        "ERROR: The interval of auto-backups in the config isn't valid crontab syntax: "
+        "{interval}"
+    )
+    AUTO_BACKUPS_INVALID_PUSH = (
+        "ERROR: auto-push-to-remote in the config has to be true or false, not: {value}"
+    )
+    AUTO_BACKUPS_NOT_CONFIGURED = (
+        "ERROR: Not backing up, because auto-backups isn't in the config.\n"
+        "If it's still scheduled, run --update-schedule to remove it."
+    )
+    AUTO_BACKUP_NO_REPO = (
+        "ERROR: There's no backup in {path} yet. Make the first one yourself, so that "
+        "you can check what's in it."
+    )
+    AUTO_BACKUP_NEWER_IN_REPO = (
+        "ERROR: Not backing up, because that would revert newer versions in the repo: "
+        "{files}\nRun --sync-dots to merge them."
+    )
+    AUTO_COMMIT_MESSAGE = "Automatic backup"
+    AUTO_PUSH_NO_REMOTE = "ERROR: Can't push the backup, because it has no remote."
+    KEEPING_PRE_COMMIT_CONFIG = "Not updating it in an automatic backup."
+    CRON_COMMAND_INVALID = (
+        "ERROR: The command is too long for a crontab, or has a line break in it:\n"
+        "{command}"
+    )
+    CRONTAB_NOT_INSTALLED = "ERROR: crontab isn't installed."
+    CRONTAB_FAILED = "ERROR: Couldn't read or change your crontab.\n{error}"
+    SCHEDULED = "Added to your crontab:"
+    UNSCHEDULED = "Removed automatic backups from your crontab."
+    SCHEDULE_UP_TO_DATE = "Your crontab already matches the config."
+    NOT_SCHEDULED = "Automatic backups aren't scheduled. To schedule them, add auto-backups to {path}"
+    SCHEDULE_MACOS_NOTE = (
+        "macOS may stop cron from reading some files. If backups fail, give "
+        "/usr/sbin/cron Full Disk Access in System Settings > Privacy & Security."
+    )
+    DRY_RUN_SCHEDULE = "Dry run: Would have added to your crontab:"
+    DRY_RUN_UNSCHEDULE = (
+        "Dry run: Would have removed automatic backups from your crontab."
+    )
+
     # Backup
     DOTFILES_HEADER = "DOTFILES"
     DOTFILES_LIST = "Dotfiles:"
