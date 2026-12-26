@@ -6,8 +6,8 @@ import inquirer
 from colorama import Fore, Style
 
 from .config import (
-    MANAGE_DOTFILES,
-    MANAGE_EVERYTHING,
+    MANAGE_ALL,
+    MANAGE_DOTFILES_ONLY,
     ConfigKeys,
     add_dot_path_to_config,
     get_backup_path,
@@ -221,7 +221,7 @@ def first_run_prompt() -> tuple[str | None, str | None]:
                 choices=[
                     new_repo,
                     existing_repo,
-                    " Everything: dotfiles, packages, fonts and app configs",
+                    " All: dotfiles, packages, fonts and app configs",
                 ],
             )
         ]
@@ -252,9 +252,7 @@ def manage_prompt(
     :return: The value for ConfigKeys.MANAGE, or None to decide later.
     """
     dotfiles = f" Just my dotfiles, in {dotfiles_path or 'their own git repo'}"
-    everything = (
-        f" Everything: dotfiles, packages, fonts and app configs, in {backup_path}"
-    )
+    all_choice = f" All: dotfiles, packages, fonts and app configs, in {backup_path}"
     print_yellow_bold(Messages.CHOICE_IS_SHARED)
     answers = ask(
         [
@@ -270,13 +268,13 @@ def manage_prompt(
                 + Fore.BLUE,
                 choices=[
                     dotfiles,
-                    everything,
+                    all_choice,
                     " Decide later" if can_postpone else " Cancel",
                 ],
             )
         ]
     )
-    return {dotfiles: MANAGE_DOTFILES, everything: MANAGE_EVERYTHING}.get(
+    return {dotfiles: MANAGE_DOTFILES_ONLY, all_choice: MANAGE_ALL}.get(
         answers["choice"]
     )
 

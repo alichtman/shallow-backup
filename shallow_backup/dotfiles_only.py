@@ -16,7 +16,7 @@ from colorama import Fore
 from .auto_backup import prepare_auto_backup
 from .backup import backup_dotfiles
 from .config import (
-    MANAGE_DOTFILES,
+    MANAGE_DOTFILES_ONLY,
     ConfigKeys,
     config_repo_path,
     edit_config,
@@ -258,7 +258,7 @@ def set_dotfiles_path(
     if config.get(ConfigKeys.BACKUP_PATH) == contract_home(get_default_backup_path()):
         del config[ConfigKeys.BACKUP_PATH]
     if ConfigKeys.BACKUP_PATH in config or ConfigKeys.MANAGE in config:
-        config[ConfigKeys.MANAGE] = MANAGE_DOTFILES
+        config[ConfigKeys.MANAGE] = MANAGE_DOTFILES_ONLY
     # .gitignore is generated from the config, so keep the rules that are already in it
     gitignore = Path(dotfiles_path) / ".gitignore"
     if gitignore.is_file():
@@ -285,12 +285,12 @@ def set_managed(choice: str, dry_run: bool = False) -> bool:
         print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
     else:
         write_config(config)
-        if choice == MANAGE_DOTFILES:
+        if choice == MANAGE_DOTFILES_ONLY:
             print_path_blue(
                 Messages.ONLY_MANAGING_DOTFILES, config[ConfigKeys.DOTFILES_PATH]
             )
         else:
-            print_path_blue(Messages.NOW_MANAGING_EVERYTHING, get_backup_path(config))
+            print_path_blue(Messages.NOW_MANAGING_ALL, get_backup_path(config))
     return should_sync_after_switch(old_clone, dotfiles_location(config))
 
 
@@ -320,7 +320,7 @@ def change_managed(can_postpone: bool = False) -> bool:
     )
     if choice is None:
         return False
-    if choice == MANAGE_DOTFILES and not dotfiles_path:
+    if choice == MANAGE_DOTFILES_ONLY and not dotfiles_path:
         default_path = get_default_dotfiles_path()
         print_green_bold(
             Messages.ENTER_DOTFILES_REPO_PATH.format(default_path=default_path)

@@ -195,7 +195,7 @@ def test_sync(sandbox, dots):
 DEFAULT = ".local/share/shallow-backup/dotfiles"
 ONLY_DOTFILES = " Just my dotfiles, in their own git repo"
 EXISTING_REPO = " Set up this computer from a dotfiles repo I already have"
-EVERYTHING = " Everything: dotfiles, packages, fonts and app configs"
+ALL = " All: dotfiles, packages, fonts and app configs"
 
 
 @pytest.fixture
@@ -226,7 +226,7 @@ def test_first_run_with_only_dotfiles(sandbox, first_run, answer, typed, folder)
 
 
 def test_first_run_with_everything(sandbox, first_run, answer):
-    answer(EVERYTHING, " No", " No")
+    answer(ALL, " No", " No")
     run("--backup-dots")
     assert (sandbox.backup / "dotfiles" / ".zshrc").read_text() == "new"
     assert "dotfiles_path" not in sandbox.read_config()
@@ -264,7 +264,7 @@ def test_full_backup_without_a_path_in_the_config(
     config = sandbox.read_config()
     del config["backup_path"]
     sandbox.config_path.write_text(json.dumps(config))
-    answer(EVERYTHING, " No", " No")
+    answer(ALL, " No", " No")
     run("--backup-dots")
     backup = sandbox.home / (data_home or ".local/share") / "shallow-backup"
     assert (backup / "dotfiles" / ".zshrc").read_text() == "new"
@@ -946,7 +946,7 @@ def both(sandbox, dots, monkeypatch):
     monkeypatch.setattr(main, "sys", SimpleNamespace(stdin=terminal, exit=sys.exit))
     return SimpleNamespace(
         dotfiles=" Just my dotfiles, in ~/dotfiles",
-        everything=" Everything: dotfiles, packages, fonts and app configs, in "
+        all=" All: dotfiles, packages, fonts and app configs, in "
         + str(sandbox.backup),
     )
 
@@ -962,7 +962,7 @@ def test_choice_between_both_paths_is_saved(sandbox, both, answer):
     assert "is ignored" not in run()
     config = sandbox.read_config()
     assert list(config)[:3] == ["manage", "dotfiles_path", "backup_path"]
-    assert config["manage"] == "dotfiles"
+    assert config["manage"] == "dotfiles_only"
 
     answer(" Reinstall dotfiles")  # Only asked once
     run()
@@ -995,7 +995,7 @@ def test_scripts_do_not_ask(both, answer, monkeypatch):
 
 def test_everything_uses_the_full_backup(sandbox, dots, both, answer):
     before = git(dots, "rev-parse", "HEAD")
-    set_manage(sandbox, "everything")
+    set_manage(sandbox, "all")
     answer(" No", " No")  # Don't set a remote, and don't commit
     run("--backup-dots")
     assert (sandbox.backup / "dotfiles").is_dir()
@@ -1006,15 +1006,15 @@ def test_everything_uses_the_full_backup(sandbox, dots, both, answer):
 def test_switching_to_another_clone_stops_to_sync(sandbox, dots, both, answer):
     clone = sandbox.backup / "dotfiles"
     git(sandbox.root, "clone", "-q", str(dots), str(clone))
-    answer(both.everything)  # No other menu
+    answer(both.all)  # No other menu
     assert "--sync-dots before the next backup" in run()
-    assert sandbox.read_config()["manage"] == "everything"
+    assert sandbox.read_config()["manage"] == "all"
     assert not git(clone, "status", "--porcelain")
     assert not (sandbox.backup / ".git").exists()
 
 
 def test_menus_can_change_what_to_manage(sandbox, dots, both, answer):
-    set_manage(sandbox, "dotfiles")
+    set_manage(sandbox, "dotfiles_only")
     before = sandbox.config_path.read_text()
     answer(f" {MENU}")
     run("--dry-run")
@@ -1022,31 +1022,31 @@ def test_menus_can_change_what_to_manage(sandbox, dots, both, answer):
     run()
     assert sandbox.config_path.read_text() == before
 
-    answer(f" {MENU}", both.everything)
+    answer(f" {MENU}", both.all)
     run()
-    assert sandbox.read_config()["manage"] == "everything"
+    assert sandbox.read_config()["manage"] == "all"
 
     answer(f" {MENU}", both.dotfiles)
     assert "--sync-dots before the next backup" in run()
     config = sandbox.read_config()
-    assert config["manage"] == "dotfiles"
+    assert config["manage"] == "dotfiles_only"
     assert config["backup_path"] == str(sandbox.backup)
 
 
 def test_full_backup_can_change_to_a_new_dotfiles_repo(sandbox, first_run, answer):
-    answer(EVERYTHING, f" {MENU}", ONLY_DOTFILES, inputs=["~/dots"])
+    answer(ALL, f" {MENU}", ONLY_DOTFILES, inputs=["~/dots"])
     run()
     config = sandbox.read_config()
-    assert (config["manage"], config["dotfiles_path"]) == ("dotfiles", "~/dots")
+    assert (config["manage"], config["dotfiles_path"]) == ("dotfiles_only", "~/dots")
 
 
 def test_dots_repo_goes_back_to_dotfiles(sandbox, dots, both):
-    set_manage(sandbox, "everything")
+    set_manage(sandbox, "all")
     run("--dots-repo", str(dots))
-    assert sandbox.read_config()["manage"] == "dotfiles"
+    assert sandbox.read_config()["manage"] == "dotfiles_only"
 
 
-@pytest.mark.parametrize("value", ["all", "", ["dotfiles"]])
+@pytest.mark.parametrize("value", ["everything", "", ["all"]])
 def test_invalid_manage_is_refused(sandbox, both, answer, value):
     answer()
     set_manage(sandbox, value)
@@ -1056,7 +1056,7 @@ def test_invalid_manage_is_refused(sandbox, both, answer, value):
 
 def test_manage_dotfiles_needs_a_path(sandbox, answer):
     answer()
-    sandbox.write_config(manage="dotfiles")
+    sandbox.write_config(manage="dotfiles_only")
     assert "dotfiles_path is missing" in run("--backup-all", exit_code=1)
 
 
@@ -1065,7 +1065,7 @@ def test_destroy_backup_keeps_a_dotfiles_repo_inside_it(sandbox, dots, both, ans
     dots.rename(inside)
     config = {**sandbox.read_config(), "dotfiles_path": str(inside)}
     sandbox.config_path.write_text(json.dumps(config))
-    set_manage(sandbox, "everything")
+    set_manage(sandbox, "all")
     git(sandbox.backup, "init", "-q")
     assert "Not deleting" in run("--destroy-backup", exit_code=1)
     answer(" Destroy backup")
@@ -1076,13 +1076,13 @@ def test_destroy_backup_keeps_a_dotfiles_repo_inside_it(sandbox, dots, both, ans
 def test_manage_flag(sandbox, dots, both, answer):
     answer()
     before = sandbox.config_path.read_text()
-    run("--manage", "everything", "--dry-run")
+    run("--manage", "all", "--dry-run")
     assert sandbox.config_path.read_text() == before
 
-    run("--manage", "everything")
-    assert sandbox.read_config()["manage"] == "everything"
-    assert "--sync-dots before the next backup" in run("--manage", "dotfiles")
-    assert sandbox.read_config()["manage"] == "dotfiles"
+    run("--manage", "all")
+    assert sandbox.read_config()["manage"] == "all"
+    assert "--sync-dots before the next backup" in run("--manage", "dotfiles_only")
+    assert sandbox.read_config()["manage"] == "dotfiles_only"
 
 
 def test_manage_flag_does_not_back_up_to_a_clone_that_needs_a_sync(
@@ -1091,13 +1091,13 @@ def test_manage_flag_does_not_back_up_to_a_clone_that_needs_a_sync(
     clone = sandbox.backup / "dotfiles"
     git(sandbox.root, "clone", "-q", str(dots), str(clone))
     answer()
-    run("--manage", "everything", "--backup-all", exit_code=1)
+    run("--manage", "all", "--backup-all", exit_code=1)
     assert not git(clone, "status", "--porcelain")
 
 
 def test_manage_flag_dry_run_previews_the_other_location(sandbox, dots, both, answer):
     answer()
-    output = run("--manage", "everything", "--backup-dots", "--dry-run")
+    output = run("--manage", "all", "--backup-dots", "--dry-run")
     assert str(sandbox.backup) in output
     assert "is ignored" not in output
 
@@ -1105,7 +1105,7 @@ def test_manage_flag_dry_run_previews_the_other_location(sandbox, dots, both, an
 def test_manage_flag_needs_a_dotfiles_path(sandbox, answer):
     answer()
     before = sandbox.config_path.read_text()
-    assert "dotfiles_path is missing" in run("--manage", "dotfiles", exit_code=1)
+    assert "dotfiles_path is missing" in run("--manage", "dotfiles_only", exit_code=1)
     assert sandbox.config_path.read_text() == before
 
 
@@ -1113,7 +1113,7 @@ def test_backup_path_switches_to_a_full_backup(sandbox, dots, both, answer):
     answer(" No")  # Don't set a remote
     run("--backup-path", str(sandbox.root / "full"))
     config = sandbox.read_config()
-    assert config["manage"] == "everything"
+    assert config["manage"] == "all"
     assert config["backup_path"] == str(sandbox.root / "full")
     assert config["dotfiles_path"] == "~/dotfiles"
 
@@ -1121,17 +1121,17 @@ def test_backup_path_switches_to_a_full_backup(sandbox, dots, both, answer):
 def test_every_run_says_what_is_managed(sandbox, dots, both, answer):
     just_dotfiles = "Managing just your dotfiles, in: \x1b[22m~/dotfiles"
     full_backup = f"Managing a full backup, in: \x1b[22m{sandbox.backup}"
-    set_manage(sandbox, "dotfiles")
+    set_manage(sandbox, "dotfiles_only")
     answer(" Edit config", " Edit config")
     for args in (["--dry-run"], ["--backup-all", "--dry-run"]):
         assert just_dotfiles in run(*args)
-    set_manage(sandbox, "everything")
+    set_manage(sandbox, "all")
     for args in (["--dry-run"], ["--backup-all", "--dry-run"]):
         assert full_backup in run(*args)
 
 
 def test_backup_all_commits_a_separate_dotfiles_repo(sandbox, dots, both, answer):
-    set_manage(sandbox, "everything")
+    set_manage(sandbox, "all")
     clone = sandbox.backup / "dotfiles"
     git(sandbox.root, "clone", "-q", str(dots), str(clone))
     answer(" No", " No", " No")  # Remote, commit the nested repo, commit the backup
@@ -1139,7 +1139,7 @@ def test_backup_all_commits_a_separate_dotfiles_repo(sandbox, dots, both, answer
 
 
 def test_full_menu_can_sync(sandbox, dots, both, answer, monkeypatch):
-    set_manage(sandbox, "everything")
+    set_manage(sandbox, "all")
     clone = sandbox.backup / "dotfiles"
     git(sandbox.root, "clone", "-q", str(dots), str(clone))
     synced = []
@@ -1158,7 +1158,7 @@ def test_full_menu_can_sync(sandbox, dots, both, answer, monkeypatch):
 
 
 def test_full_menu_only_sets_up_a_repo_if_it_is_needed(sandbox, both, answer):
-    set_manage(sandbox, "everything")
+    set_manage(sandbox, "all")
     answer(f" {MENU}", " Cancel")  # No question about a remote
     run()
     assert not (sandbox.backup / ".git").exists()

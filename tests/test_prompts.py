@@ -143,7 +143,7 @@ def test_move_backup_updates_a_dotfiles_path_inside_it(
     sandbox, backup_with_repos, answer
 ):
     sandbox.write_config(
-        manage="everything", dotfiles_path=str(backup_with_repos / "dotfiles")
+        manage="all", dotfiles_path=str(backup_with_repos / "dotfiles")
     )
     answer(YES, inputs=["~/new"])
     move_backup_prompt(sandbox.read_config())
@@ -154,7 +154,7 @@ def test_move_backup_updates_a_dotfiles_path_inside_it(
 def test_move_backup_keeps_a_dotfiles_path_elsewhere(
     sandbox, backup_with_repos, answer
 ):
-    sandbox.write_config(manage="everything", dotfiles_path="~/dotfiles")
+    sandbox.write_config(manage="all", dotfiles_path="~/dotfiles")
     answer(YES, inputs=["~/new"])
     move_backup_prompt(sandbox.read_config())
     assert sandbox.read_config()["dotfiles_path"] == "~/dotfiles"

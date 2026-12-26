@@ -26,7 +26,7 @@ from .utils import (
 class ConfigKeys:
     """Names of the keys in the config file."""
 
-    # MANAGE_DOTFILES or MANAGE_EVERYTHING. Only needed to choose if both paths are set.
+    # MANAGE_DOTFILES_ONLY or MANAGE_ALL. Only needed to choose if both paths are set.
     MANAGE = "manage"
     BACKUP_PATH = "backup_path"
     # Turns on dotfiles-only mode, unless MANAGE says otherwise
@@ -49,8 +49,8 @@ class ConfigKeys:
 
 
 # Values of ConfigKeys.MANAGE
-MANAGE_DOTFILES = "dotfiles"
-MANAGE_EVERYTHING = "everything"
+MANAGE_DOTFILES_ONLY = "dotfiles_only"
+MANAGE_ALL = "all"
 
 PATH_KEYS = (ConfigKeys.DOTFILES_PATH, ConfigKeys.BACKUP_PATH)
 # They go first in the config, in this order
@@ -88,7 +88,7 @@ def get_backup_path(config: dict) -> str:
 
 def managed_dotfiles_path(config: dict) -> str | None:
     """The dotfiles repo, if it's the only thing to manage. None for a full backup."""
-    if config.get(ConfigKeys.MANAGE) == MANAGE_EVERYTHING:
+    if config.get(ConfigKeys.MANAGE) == MANAGE_ALL:
         return None
     return config.get(ConfigKeys.DOTFILES_PATH)
 
@@ -96,10 +96,10 @@ def managed_dotfiles_path(config: dict) -> str | None:
 def check_managed(config: dict) -> None:
     """Exit if it isn't clear what to manage. A wrong guess could back up too much."""
     value = config.get(ConfigKeys.MANAGE)
-    if value not in (None, MANAGE_DOTFILES, MANAGE_EVERYTHING):
+    if value not in (None, MANAGE_DOTFILES_ONLY, MANAGE_ALL):
         print_red_bold(Messages.INVALID_MANAGE.format(value=json.dumps(value)))
         sys.exit(1)
-    if value == MANAGE_DOTFILES and not config.get(ConfigKeys.DOTFILES_PATH):
+    if value == MANAGE_DOTFILES_ONLY and not config.get(ConfigKeys.DOTFILES_PATH):
         print_red_bold(Messages.MANAGE_WITHOUT_DOTFILES_PATH)
         sys.exit(1)
 
