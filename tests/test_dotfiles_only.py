@@ -1165,7 +1165,7 @@ def test_full_menu_only_sets_up_a_repo_if_it_is_needed(sandbox, both, answer):
     assert not (sandbox.backup / ".git").exists()
 
 
-@pytest.mark.parametrize("manage", ["everything", "dotfiles"])
+@pytest.mark.parametrize("manage", ["all", "dotfiles_only"])
 def test_menu_can_change_the_ai_tool(sandbox, both, answer, monkeypatch, manage):
     set_manage(sandbox, manage)
     for tool in ("codex", False):
