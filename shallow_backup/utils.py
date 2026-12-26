@@ -3,10 +3,12 @@ from __future__ import annotations
 import os
 import subprocess as sp
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from re import fullmatch
 from shlex import split
-from shutil import copyfile, copytree, rmtree
+from shutil import Error as CopytreeError
+from shutil import copyfile, copytree, move, rmtree
 
 from colorama import Fore
 
@@ -126,16 +128,40 @@ def safe_mkdir(directory):
     os.makedirs(directory, exist_ok=True)
 
 
-def mkdir_overwrite(path):
+def remove_path(path: str | Path) -> None:
+    """Delete a file, symlink or directory, if it exists."""
+    if os.path.isdir(path) and not os.path.islink(path):
+        # Nothing can be deleted from a read-only directory
+        for directory, _, _ in os.walk(path):
+            os.chmod(directory, 0o700)
+        rmtree(path)
+    elif os.path.lexists(path):
+        os.remove(path)
+
+
+def replace_path(source: str | Path, dest: str | Path) -> None:
+    """Move source to dest, replacing anything that's there."""
+    if os.path.isdir(source) and not os.path.islink(source):
+        # A read-only directory can't be moved
+        os.chmod(source, os.stat(source).st_mode | 0o700)
+    remove_path(dest)
+    safe_mkdir(Path(dest).parent)
+    move(source, dest)
+
+
+def mkdir_overwrite(path, keep: str | None = None):
     """
     Makes a new directory, destroying the contents of the dir at path, if it exits.
     Ensures .git and .gitignore files inside of directory are not delected.
+    :param keep: Absolute path of something else in the directory that isn't deleted
     """
     if os.path.isdir(path):
         dirs = []
         files = []
         for file in os.listdir(path):
             full_path = os.path.join(path, file)
+            if os.path.abspath(full_path) == keep:
+                continue
             # Allow dotfiles to be a sub-repo, and protect img folder.
             if full_path.endswith(
                 (".git", ".gitignore", "README.md", "img", ".pre-commit-config.yaml")
@@ -151,9 +177,17 @@ def mkdir_overwrite(path):
             os.remove(file)
 
         for directory in dirs:
-            rmtree(directory)
+            remove_path(directory)
     else:
         os.makedirs(path)
+
+
+def confirm_erase_dir(path: str) -> None:
+    """Exit unless the user agrees to erase the directory."""
+    print_path_red(Messages.DIRECTORY_EXISTS, path)
+    if not prompt_yes_no(Messages.CONFIRM_ERASE_DIR, Fore.RED):
+        print_red_bold(Messages.NOT_DELETING_DATA)
+        sys.exit()
 
 
 def mkdir_warn_overwrite(path):
@@ -162,12 +196,8 @@ def mkdir_warn_overwrite(path):
     """
     subdirs = ["dotfiles", "packages", "fonts", "configs"]
     if os.path.exists(path) and path.split("/")[-1] in subdirs:
-        print_path_red(Messages.DIRECTORY_EXISTS, path)
-        if prompt_yes_no(Messages.CONFIRM_ERASE_DIR, Fore.RED):
-            mkdir_overwrite(path)
-        else:
-            print_red_bold(Messages.NOT_DELETING_DATA)
-            sys.exit()
+        confirm_erase_dir(path)
+        mkdir_overwrite(path)
     elif not os.path.exists(path):
         os.makedirs(path)
         print_path_blue(Messages.CREATED_DIRECTORY, path)
@@ -214,12 +244,43 @@ def get_abs_path_subfiles(directory: str) -> list:
     return file_paths
 
 
+# Paths that couldn't be copied during this run, and if the backup still has an older copy
+copy_errors: dict[str, bool] = {}
+
+
+@contextmanager
+def copy_error_summary():
+    """
+    List everything that couldn't be copied when the run ends, however it ends, because the
+    errors printed while copying are easy to miss. The exit code is never 0 if there are any.
+    """
+    copy_errors.clear()
+    try:
+        yield
+    except SystemExit as e:
+        if copy_errors:
+            sys.exit(e.code or 1)
+        raise
+    finally:
+        if copy_errors:
+            print_red_bold(Messages.BACKUP_INCOMPLETE.format(count=len(copy_errors)))
+            for path, has_old_copy in sorted(copy_errors.items()):
+                note = Messages.KEPT_OLD_COPY if has_old_copy else ""
+                print_red(f" - {contract_home(path)}{note}")
+            print_red_bold(Messages.BACKUP_INCOMPLETE_FIX)
+
+
+def report_copy_error(src: str, error) -> None:
+    copy_errors[str(src)] = False
+    print_path_red(Messages.COPY_ERROR, src)
+    print_red(Messages.COPY_ERROR_REASON.format(error=error))
+
+
 def copyfile_with_exception_handler(src, dst):
     try:
         copyfile(src, dst)
-    except OSError:
-        print_path_red(Messages.COPY_ERROR, src)
-        print_red(Messages.COPY_ERROR_HINT)
+    except OSError as e:
+        report_copy_error(src, e)
 
 
 def is_excluded_dir(path) -> bool:
@@ -231,19 +292,35 @@ def copy_dir_if_valid(source_dir, backup_path):
     """
     Copy dir from source_dir to backup_path, unless source_dir is an excluded directory.
     If source_dir is a git repo, its .git isn't copied: git would only commit a reference to
-    the repo, without any of the files.
+    the repo, without any of the files. Sockets and pipes, like the ones ssh creates in
+    ~/.ssh, have no contents to copy, so they're skipped too.
     """
     if is_excluded_dir(source_dir):
         return
+
+    def ignore(folder, names):
+        paths = [Path(folder, name) for name in names]
+        return [
+            path.name
+            for path in paths
+            if (path.name == ".git" and folder == source_dir)
+            or path.is_socket()
+            or path.is_fifo()
+        ]
+
     try:
         copytree(
             source_dir,
             backup_path,
             symlinks=False,
-            ignore=lambda folder, _: [".git"] if folder == source_dir else [],
+            ignore=ignore,
         )
-    except OSError:
-        print_path_red(Messages.COPY_ERROR, source_dir)
+    except CopytreeError as e:
+        # copytree() copies everything it can, then raises all of the errors at once
+        for src, _, error in e.args[0]:
+            report_copy_error(src, error)
+    except OSError as e:
+        report_copy_error(source_dir, e)
 
 
 def home_prefix(path):

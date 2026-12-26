@@ -2,7 +2,7 @@ import threading
 
 import pytest
 
-from shallow_backup import backup, reinstall
+from shallow_backup import backup, reinstall, utils
 from shallow_backup.backup import backup_all, backup_dotfiles
 from shallow_backup.reinstall import reinstall_all, reinstall_dotfiles
 
@@ -267,3 +267,102 @@ def test_backup_of_a_folder_that_is_a_git_repo(sandbox, dots):
     assert (backup / "init.lua").read_text() == "nvim"
     assert not (backup / ".git").exists()
     assert (backup / "plugin" / ".git").is_dir()
+
+
+@pytest.fixture
+def old_backup(sandbox, dots):
+    """.ssh and .zshrc were backed up, and changed since. .ssh/key can't be read anymore."""
+    ssh = sandbox.home / ".ssh"
+    ssh.mkdir()
+    sandbox.write_config(dotfiles={".ssh": {}, ".zshrc": {}})
+    for version in ("old", "new"):
+        for path in (ssh / "key", ssh / "config", sandbox.home / ".zshrc"):
+            path.write_text(version)
+        if version == "old":
+            (ssh / "removed").write_text("old")
+            backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+            (ssh / "removed").unlink()
+    (ssh / "key").unlink()
+    (ssh / "key").symlink_to(sandbox.home / "gone")
+    return ssh
+
+
+@pytest.mark.parametrize("replace_all", [True, False])
+def test_failed_file_in_a_folder_keeps_its_old_copy(
+    sandbox, dots, old_backup, replace_all
+):
+    backup_dotfiles(
+        str(dots), home_path=str(sandbox.home), skip=True, replace_all=replace_all
+    )
+
+    assert (dots / ".ssh" / "key").read_text() == "old"
+    assert (dots / ".ssh" / "config").read_text() == "new"
+    assert (dots / ".zshrc").read_text() == "new"
+    assert not (dots / ".ssh" / "removed").exists()
+    assert utils.copy_errors[str(old_backup / "key")] is True
+    assert sorted(path.name for path in dots.iterdir()) == [".ssh", ".zshrc"]
+
+
+def test_failed_folder_keeps_its_old_copy(sandbox, dots, old_backup, monkeypatch):
+    def fail(*_, **__):
+        raise PermissionError(13, "denied")
+
+    monkeypatch.setattr(utils, "copytree", fail)
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+    assert (dots / ".ssh" / "key").read_text() == "old"
+    assert (dots / ".ssh" / "removed").read_text() == "old"
+    assert (dots / ".zshrc").read_text() == "new"
+
+
+def test_interrupted_backup_keeps_the_old_one(sandbox, dots, old_backup, monkeypatch):
+    def interrupt(*_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(backup, "copyfile_with_exception_handler", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+    assert (dots / ".ssh" / "config").read_text() == "old"
+    assert (dots / ".zshrc").read_text() == "old"
+    assert sorted(path.name for path in dots.iterdir()) == [".ssh", ".zshrc"]
+
+
+def test_backup_deletes_removed_dotfiles(sandbox, dots, old_backup):
+    """Only copies of files that failed are kept."""
+    sandbox.write_config(dotfiles={".ssh": {}})
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+    assert not (dots / ".zshrc").exists()
+
+
+def test_backup_of_read_only_folders_twice(sandbox, dots):
+    folder = sandbox.home / ".plugins"
+    (folder / "nested").mkdir(parents=True)
+    (folder / "nested" / "file").write_text("data")
+    sandbox.write_config(dotfiles={".plugins": {}})
+    for path in (folder / "nested", folder):
+        path.chmod(0o555)
+    try:
+        for _ in range(2):
+            backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+        assert (dots / ".plugins" / "nested" / "file").read_text() == "data"
+    finally:
+        for path in (folder, folder / "nested"):
+            path.chmod(0o755)
+        utils.remove_path(dots)
+
+
+def test_backup_never_replaces_its_own_git_dir(sandbox, dots):
+    (dots / ".git").mkdir()
+    (dots / ".git" / "HEAD").write_text("backup")
+    (sandbox.home / ".git").mkdir()
+    (sandbox.home / ".git" / "HEAD").write_text("home")
+    sandbox.write_config(dotfiles={".git": {}})
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+    assert (dots / ".git" / "HEAD").read_text() == "backup"
+
+
+def test_backup_to_a_relative_path(sandbox, dots, monkeypatch):
+    (sandbox.home / ".zshrc").write_text("zsh")
+    sandbox.write_config(dotfiles={".zshrc": {}})
+    monkeypatch.chdir(dots.parent)
+    backup_dotfiles("dotfiles/", home_path=str(sandbox.home), skip=True)
+    assert (dots / ".zshrc").read_text() == "zsh"

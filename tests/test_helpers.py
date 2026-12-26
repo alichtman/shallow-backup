@@ -144,8 +144,20 @@ def test_copy_errors_are_reported(tmp_path, capsys):
     (source / "broken-link").symlink_to(tmp_path / "gone")
     (source / "good").write_text("good")
     utils.copy_dir_if_valid(str(source), str(tmp_path / "dest"))
-    assert "Error copying:" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "Error copying:" in output
+    assert str(source / "broken-link") in output
     assert (tmp_path / "dest" / "good").exists()
+
+
+def test_copy_dir_skips_pipes(tmp_path, capsys):
+    source = tmp_path / "source"
+    source.mkdir()
+    os.mkfifo(source / "pipe")
+    (source / "good").write_text("good")
+    utils.copy_dir_if_valid(str(source), str(tmp_path / "dest"))
+    assert "Error copying:" not in capsys.readouterr().out
+    assert [path.name for path in (tmp_path / "dest").iterdir()] == ["good"]
 
 
 def test_path_helpers(sandbox, monkeypatch):

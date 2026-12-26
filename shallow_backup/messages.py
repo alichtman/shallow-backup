@@ -28,7 +28,7 @@ class Messages:
     DELETE_ERROR = "Error: {path} - {error}"
     NOT_ON_THIS_COMPUTER = "Not on this computer, skipped:"
     COPY_ERROR = "Error copying:"
-    COPY_ERROR_HINT = " -> This may mean you have an error in your config."
+    COPY_ERROR_REASON = " -> {error}"
 
     # Config
     INVALID_CONFIG_SYNTAX = "ERROR: Invalid syntax in {path}"
@@ -259,6 +259,15 @@ class Messages:
     DOTFOLDERS_LIST = "\nDotfolders:"
     BACKING_UP_DOTFOLDERS = "Backing up dotfolders..."
     BACKING_UP_DOTFILES = "Backing up dotfiles..."
+    BACKUP_INCOMPLETE = (
+        "\nERROR: This backup is incomplete. These couldn't be copied ({count}):"
+    )
+    KEPT_OLD_COPY = " (kept the copy from an earlier backup)"
+    REPLACES_GIT_DIR = "it would replace the .git directory of the backup"
+    BACKUP_INCOMPLETE_FIX = (
+        "Fix these, or remove them from your config with "
+        "$ shallow-backup --edit, then back up again."
+    )
     CONFIGS_HEADER = "CONFIGS"
     BACKING_UP_CONFIGS = "Backing up configs..."
     PACKAGES_HEADER = "PACKAGES"

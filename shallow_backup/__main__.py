@@ -61,6 +61,7 @@ from .sync import record_matching_files, sync_dotfiles
 from .upgrade import check_if_config_upgrade_needed
 from .utils import (
     check_if_path_is_valid_dir,
+    copy_error_summary,
     destroy_backup_dir,
     expand_to_abs_path,
     mkdir_warn_overwrite,
@@ -378,6 +379,7 @@ def run_admin_action(
     default=False,
     help="Display version and author info.",
 )
+@copy_error_summary()
 def cli(
     add_dot,
     backup_configs_flag,

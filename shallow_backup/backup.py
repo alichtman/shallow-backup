@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shlex import quote
 from shutil import copyfile, copytree
+from tempfile import TemporaryDirectory
 
 from colorama import Fore
 
@@ -25,12 +26,17 @@ from .printing import (
     print_yellow_bold,
 )
 from .utils import (
+    confirm_erase_dir,
     contract_home,
     copy_dir_if_valid,
+    copy_errors,
     copyfile_with_exception_handler,
     evaluate_condition,
     is_excluded_dir,
+    mkdir_overwrite,
     overwrite_dir_prompt_if_needed,
+    replace_path,
+    report_copy_error,
     run_cmd,
     safe_mkdir,
     write_cmd_stdout,
@@ -79,16 +85,36 @@ def get_dotfile_path_pairs(
     ]
 
 
+def keep_old_copies(
+    dot_path_pairs: list[tuple[str, str]], backup_path: str, staging: str
+) -> None:
+    """Move the old copy of everything that couldn't be copied to the new backup."""
+    for failed_path in list(copy_errors):
+        for source, dest in dot_path_pairs:
+            if not Path(failed_path).is_relative_to(source):
+                continue
+            old = Path(dest, os.path.relpath(failed_path, source))
+            new = Path(staging, os.path.relpath(old, backup_path))
+            # If a folder was copied, any errors for the files in it are separate
+            if os.path.lexists(old) and not new.is_dir():
+                replace_path(old, new)
+                copy_errors[failed_path] = True
+
+
 def backup_dotfiles(
     backup_dest_path,
     dry_run=False,
     verbose=False,
     home_path=None,
     skip=False,
+    replace_all=True,
 ):
     """
     Create `dotfiles` dir and makes copies of dotfiles and dotfolders.
     Assumes that dotfiles are stored in the home directory.
+    The old backup isn't touched until everything is copied. If something can't be copied,
+    its old copy is kept.
+    :param replace_all: Delete everything else in backup_dest_path, like dotfiles that aren't in the config anymore.
     :param skip: Boolean flag to skip prompting for overwrite. Used for scripting.
     :param backup_dest_path: Destination path for dotfiles. Like, ~/.local/share/shallow-backup/dotfiles. Used in tests.
     :param home_path: Path where dotfiles will be found. $HOME by default.
@@ -98,8 +124,8 @@ def backup_dotfiles(
         home_path = os.path.expanduser("~")
 
     print_section_header(Messages.DOTFILES_HEADER, Fore.BLUE)
-    if not dry_run:
-        overwrite_dir_prompt_if_needed(backup_dest_path, skip)
+    if not dry_run and not skip and os.path.exists(backup_dest_path):
+        confirm_erase_dir(backup_dest_path)
 
     dot_path_pairs = get_dotfile_path_pairs(backup_dest_path, home_path)
 
@@ -129,13 +155,40 @@ def backup_dotfiles(
         for source, dest in dotfolder_pairs:
             print_dry_run_copy_info(source, dest)
 
-        if dry_run:
-            return
+    if dry_run:
+        return
 
+    # Copy everything before replacing anything. Installed dotfiles can be symlinks to the
+    # files in the backup, and a run that's cut short shouldn't leave half a backup.
+    safe_mkdir(backup_dest_path)
+    with TemporaryDirectory(dir=backup_dest_path, prefix=".shallow-backup-") as temp:
+        # If this directory is left behind, it should never be committed
+        Path(temp, ".gitignore").write_text("*\n")
+        staging = os.path.join(temp, "dotfiles")
+
+        def staged(dest: str) -> str:
+            return os.path.join(staging, os.path.relpath(dest, backup_dest_path))
+
+        copy_dotfiles(
+            [(source, staged(dest)) for source, dest in dotfolder_pairs],
+            [(source, staged(dest)) for source, dest in dotfile_pairs],
+        )
+        keep_old_copies(dot_path_pairs, backup_dest_path, staging)
+        if replace_all:
+            mkdir_overwrite(backup_dest_path, keep=temp)
+        for source, dest in dotfolder_pairs + dotfile_pairs:
+            if os.path.relpath(dest, backup_dest_path).split(os.sep)[0] == ".git":
+                report_copy_error(source, Messages.REPLACES_GIT_DIR)
+            elif os.path.lexists(staged(dest)):
+                replace_path(staged(dest), dest)
+
+
+def copy_dotfiles(
+    dotfolder_pairs: list[tuple[str, str]], dotfile_pairs: list[tuple[str, str]]
+) -> None:
     # Fix https://github.com/alichtman/shallow-backup/issues/230
-    for dest_path in [path_pair[1] for path_pair in dotfile_pairs + dotfolder_pairs]:
-        # print(f"Creating: {os.path.split(dest_path)[0]}")
-        safe_mkdir(os.path.split(dest_path)[0])
+    for _, dest in dotfile_pairs + dotfolder_pairs:
+        safe_mkdir(os.path.dirname(dest))
 
     # Copying is I/O bound, so threads are enough. list() waits for each batch to
     # finish, and re-raises any unexpected exception from a worker.
