@@ -45,7 +45,7 @@ TOOLS = {
             "acceptEdits",
         ),
         (
-            *("claude", "-p", "--model", "haiku", "--tools", ""),
+            *("claude", "-p", "--model", "opus", "--tools", ""),
             *("--safe-mode", "--strict-mcp-config", "--no-session-persistence"),
         ),
     ),
