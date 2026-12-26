@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 from crontab import CronSlices
 
+from .ai import TOOLS
 from .config import ConfigKeys, config_repo_path, get_config, get_config_path
 from .git_wrapper import DotfilesRepo, SyncError
 from .messages import Messages
@@ -142,7 +143,9 @@ def start_log_entry() -> None:
 def cron_path() -> str:
     """The part of $PATH that backups need. All of it can be too long for a crontab."""
     needed = set(SYSTEM_PATH)
-    needed.update(os.path.dirname(found) for p in PROGRAMS if (found := which(p)))
+    # Every AI tool, so that the schedule still works if you change ai_tool
+    programs = [*PROGRAMS, *(tool.command[0] for tool in TOOLS.values())]
+    needed.update(os.path.dirname(found) for p in programs if (found := which(p)))
     # In the same order, so that the same version of each program is used
     current = os.environ.get("PATH", "").split(os.pathsep)
     directories = [d for d in current if d in needed and os.path.isabs(d)]

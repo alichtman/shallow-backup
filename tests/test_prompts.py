@@ -24,13 +24,13 @@ def test_prompt_yes_no(answer):
         prompt_yes_no("?", "")
 
 
-def test_main_menu(answer):
+def test_main_menu(sandbox, answer):
     answer(" Back up all", None)
     assert main_menu_prompt() == "back up all"
 
 
 @pytest.mark.parametrize("menu", [main_menu_prompt, dotfiles_menu_prompt])
-def test_menus_explain_the_directions(monkeypatch, menu):
+def test_menus_explain_the_directions(sandbox, monkeypatch, menu):
     shown = {}
 
     def prompt(questions):

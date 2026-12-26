@@ -16,6 +16,7 @@ import git
 from colorama import Fore
 from git import GitCommandError
 
+from .commit_message import improve_last_commit_message
 from .config import ConfigKeys, get_config
 from .messages import Messages
 from .printing import (
@@ -283,6 +284,7 @@ def commit_and_push_without_asking(repo: git.Repo, push: bool) -> bool:
             print_red_bold(Messages.AUTO_COMMIT_FAILED)
             return False
         print_yellow_bold(Messages.COMMIT_SUCCEEDED)
+        improve_last_commit_message(repo)
     else:
         print_yellow_bold(Messages.NOTHING_TO_COMMIT)
 

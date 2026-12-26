@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
 
+from .messages import Messages
+
 # Name of the file that the tool edits.
 MERGED = "merged"
 
@@ -27,6 +29,8 @@ class Tool:
     # The prompt is added as the last argument. The options keep the tool from running
     # commands, or at least from changing anything outside of the review directory.
     command: tuple[str, ...]
+    # Reads a prompt from stdin, and prints only the answer. It can't run commands.
+    answer_command: tuple[str, ...]
 
 
 # The config can only pick one of these, never a command, because it's synced.
@@ -40,9 +44,24 @@ TOOLS = {
             "--permission-mode",
             "acceptEdits",
         ),
+        (
+            *("claude", "-p", "--model", "opus", "--tools", ""),
+            *("--safe-mode", "--strict-mcp-config", "--no-session-persistence"),
+        ),
     ),
-    "codex": Tool("Codex", ("codex", "--sandbox", "workspace-write")),
-    "muse": Tool("Muse", ("muse", "--disable-shell")),
+    "codex": Tool(
+        "Codex",
+        ("codex", "--sandbox", "workspace-write"),
+        (
+            *("codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check"),
+            *("--ephemeral", "--color", "never", "-"),
+        ),
+    ),
+    "muse": Tool(
+        "Muse",
+        ("muse", "--disable-shell"),
+        ("muse", "exec", "--disable-shell", "--prompt-file", "/dev/stdin"),
+    ),
 }
 
 # Never sent to an AI tool, whatever a secret scan says. Matched against each part of the path.
@@ -129,6 +148,15 @@ class Decision:
     reason: str
 
 
+def describe_tool(name: str | bool | None) -> str:
+    """The value of ai_tool in the config, for the menu."""
+    if name is None:
+        return Messages.AI_TOOL_NOT_CHOSEN
+    if name is False:
+        return Messages.AI_TOOL_NONE
+    return TOOLS[name].name if name in TOOLS else str(name)
+
+
 def is_private(path: str) -> bool:
     return any(
         fnmatch(part.lower(), name)
@@ -164,12 +192,11 @@ def write_review(directory: Path, files: list[ReviewFile]) -> None:
     (directory / BRIEF_NAME).write_text(brief)
 
 
-def find_secrets(directory: Path, files: list[ReviewFile]) -> set[str] | None:
-    """Paths of the reviewed files where trufflehog finds a possible secret in any version,
-    and BRIEF_NAME if there's one in the commit messages. Returns None if the scan didn't
-    work."""
+def scan(directory: Path) -> list[str] | None:
+    """The real paths of the files where trufflehog finds a possible secret. Returns None if
+    the scan didn't work."""
     # Don't verify: that sends the secrets out, and a false alarm only means that a file
-    # isn't reviewed.
+    # isn't sent to the AI tool.
     command = ["trufflehog", "filesystem", str(directory), "--json"]
     options = ["--no-verification", "--no-update"]
     try:
@@ -180,13 +207,27 @@ def find_secrets(directory: Path, files: list[ReviewFile]) -> set[str] | None:
         return None
     if result.returncode != 0:
         return None
+    try:
+        return [
+            os.path.realpath(
+                json.loads(line)["SourceMetadata"]["Data"]["Filesystem"]["file"]
+            )
+            for line in result.stdout.splitlines()
+        ]
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def find_secrets(directory: Path, files: list[ReviewFile]) -> set[str] | None:
+    """Paths of the reviewed files where trufflehog finds a possible secret in any version,
+    and BRIEF_NAME if there's one in the commit messages. Returns None if the scan didn't
+    work."""
+    findings = scan(directory)
+    if findings is None:
+        return None
     found = set()
-    for line in result.stdout.splitlines():
-        try:
-            finding = json.loads(line)["SourceMetadata"]["Data"]["Filesystem"]["file"]
-        except (ValueError, KeyError, TypeError):
-            return None
-        path = os.path.relpath(os.path.realpath(finding), os.path.realpath(directory))
+    for finding in findings:
+        path = os.path.relpath(finding, os.path.realpath(directory))
         number = path.split("/")[0]
         if number.isdigit():
             found.add(files[int(number) - 1].path)
