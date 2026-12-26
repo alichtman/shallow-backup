@@ -1,0 +1,22 @@
+name: ruff
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ruff:
+    name: Lint and format
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Lint
+        run: uv run --locked ruff check --output-format=github .
+
+      - name: Check formatting
+        run: uv run --locked ruff format --check .

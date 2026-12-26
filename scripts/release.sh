@@ -1,25 +1,35 @@
 #!/bin/bash
 # Release script for shallow-backup
 
-# NOTE: Must be run from project root directory
-
 set -e
 
-# Check if on master
-BRANCH=$(git rev-parse --abbrev-ref HEAD)
-if [[ "$BRANCH" != "master" ]]; then
-  echo 'Must be on master branch to cut a release!';
+# Check if .git directory exists
+if [[ ! -d ".git" ]]; then
+  echo 'Must be run from project root directory!';
   exit 1;
 fi
 
-# Check if master is dirty
+# Check if uv is installed
+if ! command -v uv >/dev/null 2>&1; then
+  echo 'uv is required to cut a release! See https://docs.astral.sh/uv/';
+  exit 1;
+fi
+
+# Check if on main
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
+if [[ "$BRANCH" != "main" ]]; then
+  echo 'Must be on main branch to cut a release!';
+  exit 1;
+fi
+
+# Check if main is dirty
 if [[ -n $(git status -s) ]]; then
-    echo 'Master branch dirty! Aborting.';
+    echo 'main branch dirty! Aborting.';
     exit 1;
 fi
 
-SB_VERSION="v$(python3 -c "from shallow_backup.constants import ProjInfo; print(ProjInfo.VERSION)")"
-SB_VERSION_NO_V="$(python3 -c "from shallow_backup.constants import ProjInfo; print(ProjInfo.VERSION)")"
+SB_VERSION_NO_V="$(uv run --locked python -c "from shallow_backup.constants import ProjInfo; print(ProjInfo.VERSION)")"
+SB_VERSION="v$SB_VERSION_NO_V"
 
 read -r -p "Release shallow-backup $SB_VERSION? Version bump should already be committed and pushed. [y/N] " response
 case "$response" in
@@ -32,13 +42,27 @@ case "$response" in
         ;;
 esac
 
-git checkout master && git pull
-git tag -a "$SB_VERSION" -m "shallow-backup $SB_VERSION" && git push
-github_changelog_generator --user alichtman --project shallow-backup
-git add CHANGELOG.md && git commit -m "Add CHANGELOG for $SB_VERSION" && git push
+git checkout main && git pull
+
+if git rev-parse "$SB_VERSION" >/dev/null 2>&1; then
+  echo "Tag $SB_VERSION already exists."
+  read -r -p "Delete and re-tag at HEAD? [y/N] " retag_response
+  case "$retag_response" in
+    [yY][eE][sS]|[yY])
+      git tag -d "$SB_VERSION"
+      git push origin ":refs/tags/$SB_VERSION"
+      ;;
+    *)
+      echo "Aborting."
+      exit 1;
+      ;;
+  esac
+fi
+
+git tag -a "$SB_VERSION" -m "shallow-backup $SB_VERSION" && git push --tags
 echo "Generating distribution files..."
-rm -rf dist/* && python3 setup.py sdist
-echo "Creating GH release..."
-hub release create "$SB_VERSION" --file "dist/shallow-backup-$SB_VERSION_NO_V.tar.gz" -m "shallow-backup $SB_VERSION"
+rm -rf dist/* && uv build
+echo "Creating GH release for $SB_VERSION with auto-generated notes..."
+gh release create "$SB_VERSION" dist/shallow_backup-$SB_VERSION_NO_V.tar.gz --generate-notes
 echo "Uploading to pypi..."
-twine upload --repository pypi dist/*
+uvx twine upload --repository pypi dist/*

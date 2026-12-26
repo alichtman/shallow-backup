@@ -3,23 +3,33 @@
 ### Running the code
 
 ```bash
-$ pipenv shell
-$ pipenv install --dev
-$ python3 -m shallow_backup
+$ uv sync
+$ uv run shallow-backup
 ```
 
 ### Testing
 
 ```bash
-$ pytest
+$ uv run pytest
 
 ####
 # Code Coverage
 # NOTE: This makes some tests fail -- not sure why. Just ignore those for now.
 ####
 
-$ py.test --cov --cov-report html:code_coverage
+$ uv run pytest --cov --cov-report html:code_coverage
 $ open code_coverage/index.html
+```
+
+`tests/test_packages_e2e.py` installs and uninstalls real packages, so it only runs in CI. It is skipped on your own computer.
+
+`tests/test_sync_e2e.py` syncs two simulated computers through a shared remote, using the real command in a real terminal. It runs with a stand-in for the AI tool. If you have Claude Code installed and logged in, it also runs with the real one, which uses your account. CI skips that.
+
+```bash
+# Watch it work with the real Claude Code
+$ uv run pytest tests/test_sync_e2e.py -k live -s
+# Run all the tests without it
+$ uv run pytest -k "not live"
 ```
 
 Make sure all existing tests pass before opening a PR!
@@ -57,6 +67,13 @@ index 7edcb5c3..13b949c4 100644
 And then run `scripts/release.sh` from the project root.
 
 ### Code Style
+
+Linting and formatting are handled by [`ruff`](https://docs.astral.sh/ruff/), and enforced in CI:
+
+```bash
+$ uv run ruff check --fix
+$ uv run ruff format
+```
 
 You should follow the code style already established in the code base.
 

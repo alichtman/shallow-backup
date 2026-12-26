@@ -7,3 +7,4 @@
 - [Nicole Tibay](https://github.com/neequole)
 - [Rods](https://github.com/rods-honorio)
 - [Jerome Brown](https://github.com/oWretch)
+- [Renê Schneider](https://github.com/renews)

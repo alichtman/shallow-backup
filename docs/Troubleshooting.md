@@ -2,7 +2,7 @@
 
 **Error Reading Config**
 
-Try removing the config file `$ rm ~/.shallow-backup` and running the program again. Config files from below version 2.0 are incompatible with the config files used after.
+Try removing the config file `$ shallow-backup --delete-config` and running the program again. Config files from below version 2.0 are incompatible with the config files used after.
 
 **Missing Files After Changing Backup Path**
 
