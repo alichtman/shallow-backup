@@ -90,7 +90,7 @@ def backup_dotfiles(
     Create `dotfiles` dir and makes copies of dotfiles and dotfolders.
     Assumes that dotfiles are stored in the home directory.
     :param skip: Boolean flag to skip prompting for overwrite. Used for scripting.
-    :param backup_dest_path: Destination path for dotfiles. Like, ~/shallow-backup/dotfiles. Used in tests.
+    :param backup_dest_path: Destination path for dotfiles. Like, ~/.local/share/shallow-backup/dotfiles. Used in tests.
     :param home_path: Path where dotfiles will be found. $HOME by default.
     :param dry_run: Flag for determining if debug info should be shown or copying should occur.
     """

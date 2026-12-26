@@ -19,11 +19,13 @@ from .config import (
     check_insecure_config_permissions,
     delete_config_file,
     edit_config,
+    get_backup_path,
     get_config,
     get_config_path,
     safe_create_config,
     write_config,
 )
+from .dotfiles_only import run_dotfiles_only, set_dotfiles_path, set_up_restore
 from .git_wrapper import (
     create_gitignore,
     git_add_all_commit_push,
@@ -42,6 +44,7 @@ from .printing import (
 )
 from .prompts import (
     add_to_config_prompt,
+    first_run_prompt,
     git_url_prompt,
     main_menu_prompt,
     path_update_prompt,
@@ -215,7 +218,17 @@ def run_admin_action(
         else:
             delete_config_file()
     elif destroy_backup:
-        backup_home_path = expand_to_abs_path(get_config()[ConfigKeys.BACKUP_PATH])
+        backup_home_path = get_backup_path(get_config())
+        dotfiles_path = os.path.join(backup_home_path, "dotfiles")
+        # Both are here by default, so this can be a dotfiles repo without a full backup,
+        # if the config that had dotfiles_path was deleted.
+        if os.path.exists(os.path.join(dotfiles_path, ".git")) and not os.path.exists(
+            os.path.join(backup_home_path, ".git")
+        ):
+            print_red_bold(
+                Messages.NOT_DELETING_DOTFILES_REPO.format(path=dotfiles_path)
+            )
+            sys.exit(1)
         if dry_run:
             print_path_yellow(Messages.DRY_RUN_DESTROY_BACKUP, backup_home_path)
         else:
@@ -272,6 +285,11 @@ def run_admin_action(
     "--destroy-backup", is_flag=True, default=False, help="Delete backup directory."
 )
 @click.option(
+    "--dots-repo",
+    default=None,
+    help="Only manage the dotfiles repo in this directory, from now on. With --remote, clones it if needed.",
+)
+@click.option(
     "--dry-run",
     is_flag=True,
     default=False,
@@ -323,6 +341,12 @@ def run_admin_action(
     help="Reinstall packages.",
 )
 @click.option(
+    "--restore-dots-from-repo",
+    metavar="URL|PATH",
+    default=None,
+    help="Set up a new machine from your dotfiles repo. Clones a URL (to --dots-repo, if given), or uses a repo that's already on disk.",
+)
+@click.option(
     "--sync-dots",
     is_flag=True,
     default=False,
@@ -360,6 +384,8 @@ def cli(
     delete_config,
     destroy_backup,
     backup_dots_flag,
+    restore_dots_from_repo,
+    dots_repo,
     dry_run,
     backup_fonts_flag,
     backup_all_flag,
@@ -412,10 +438,22 @@ def cli(
     selected = next((selection for selection, flag in flags.items() if flag), None)
     has_cli_arg = selected or no_new_backup_path_prompt or sync_dots
 
+    if restore_dots_from_repo:
+        only_dotfiles_path = set_up_restore(dots_repo, restore_dots_from_repo, dry_run)
+    elif dots_repo:
+        only_dotfiles_path = set_dotfiles_path(dots_repo, remote, dry_run)
+    else:
+        only_dotfiles_path = get_config().get(ConfigKeys.DOTFILES_PATH)
+
     backup_config = get_config()
 
     # Perform administrative action and exit.
     if admin_action:
+        if destroy_backup and only_dotfiles_path and not (version or delete_config):
+            print_red_bold(
+                Messages.NOT_DELETING_DOTFILES_REPO.format(path=only_dotfiles_path)
+            )
+            sys.exit(1)
         run_admin_action(
             backup_config,
             add_dot,
@@ -431,6 +469,47 @@ def cli(
     if not no_splash:
         splash_screen()
 
+    # Nothing has been backed up yet, so ask what to manage. Never ask in scripts. Look for
+    # the backup's repo, because the folder also exists if it only has a dotfiles repo in it.
+    if (
+        (selected == ("back up", "dotfiles") or not has_cli_arg)
+        and not (only_dotfiles_path or new_path)
+        and not os.path.exists(os.path.join(get_backup_path(backup_config), ".git"))
+        and sys.stdin.isatty()
+    ):
+        chosen_path, restore_dots_from_repo = first_run_prompt()
+        if restore_dots_from_repo:
+            only_dotfiles_path = set_up_restore(
+                chosen_path, restore_dots_from_repo, dry_run
+            )
+        elif chosen_path:
+            only_dotfiles_path = set_dotfiles_path(chosen_path, remote, dry_run)
+
+    if only_dotfiles_path:
+        action, target = selected or (None, "dotfiles")
+        if new_path or target not in ("dotfiles", "all"):
+            print_red_bold(
+                Messages.ONLY_DOTFILES_SUPPORTED.format(path=only_dotfiles_path)
+            )
+            sys.exit(1)
+        if restore_dots_from_repo:
+            action = "restore"
+        elif sync_dots:
+            action = "sync"
+        elif dots_repo and not action:
+            # Only asked to set the path
+            action = "none"
+        sys.exit(
+            run_dotfiles_only(
+                expand_to_abs_path(only_dotfiles_path),
+                action,
+                remote=remote,
+                dry_run=dry_run,
+                verbose=verbose,
+                ai_tool=False if no_ai else ai_tool,
+            )
+        )
+
     # User entered a new path, so update the config
     if new_path:
         set_backup_path(backup_config, new_path, dry_run)
@@ -441,7 +520,7 @@ def cli(
         path_update_prompt(backup_config)
 
     # Create backup directory and do git setup
-    backup_home_path = expand_to_abs_path(backup_config[ConfigKeys.BACKUP_PATH])
+    backup_home_path = get_backup_path(backup_config)
     if sync_dots:
         # Before anything below regenerates .gitignore: sync needs a clean repo.
         sys.exit(

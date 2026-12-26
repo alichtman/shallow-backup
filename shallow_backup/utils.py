@@ -276,6 +276,12 @@ def contract_home(abs_path: str) -> str:
     return abs_path
 
 
+def find_local_repo(url_or_path: str) -> str | None:
+    """Absolute path of a git repo on disk that has its files checked out, or None for a URL."""
+    path = expand_to_abs_path(url_or_path)
+    return path if os.path.exists(os.path.join(path, ".git")) else None
+
+
 def strip_home(full_path):
     """Removes the path to $HOME from the front of the absolute path, if it's there"""
     home_path = os.path.expanduser("~")

@@ -1,5 +1,6 @@
 import os
 import readline  # noqa: F401 - imported to support arrow key navigation during input
+import sys
 
 import inquirer
 from colorama import Fore, Style
@@ -7,7 +8,9 @@ from colorama import Fore, Style
 from .config import (
     ConfigKeys,
     add_dot_path_to_config,
+    get_backup_path,
     get_config,
+    get_default_dotfiles_path,
     write_config,
 )
 from .git_wrapper import git_set_remote, move_git_repo
@@ -22,6 +25,7 @@ from .printing import (
 from .utils import (
     check_if_path_is_valid_dir,
     expand_to_abs_path,
+    find_local_repo,
     mkdir_warn_overwrite,
 )
 
@@ -31,7 +35,7 @@ def path_update_prompt(config):
     Ask user if they'd like to update the backup path or not.
     If yes, update. If no... don't.
     """
-    current_path = config[ConfigKeys.BACKUP_PATH]
+    current_path = get_backup_path(config)
     print_path_blue(Messages.CURRENT_BACKUP_PATH, current_path)
     if prompt_yes_no(Messages.CONFIRM_MOVE_BACKUP, Fore.GREEN, invert=True):
         while True:
@@ -43,7 +47,7 @@ def path_update_prompt(config):
 
             print_path_blue(Messages.UPDATING_BACKUP_PATH, abs_path)
             mkdir_warn_overwrite(abs_path)
-            move_git_repo(expand_to_abs_path(current_path), abs_path)
+            move_git_repo(current_path, abs_path)
             config[ConfigKeys.BACKUP_PATH] = abs_path
             write_config(config)
             return
@@ -158,7 +162,53 @@ def remove_from_config_prompt():
     write_config(config)
 
 
-def main_menu_prompt():
+def first_run_prompt() -> tuple[str | None, str | None]:
+    """
+    Ask what to manage, before anything has been backed up.
+    :return: (path for a dotfiles repo, URL or path to set up this computer from). The first
+             is None for a repo that's already on disk, the second for a first backup, and
+             both for a full backup.
+    """
+    new_repo = " Just my dotfiles, in their own git repo"
+    existing_repo = " Set up this computer from a dotfiles repo I already have"
+    answers = inquirer.prompt(
+        [
+            inquirer.List(
+                "choice",
+                message=Fore.GREEN
+                + Style.BRIGHT
+                + Messages.CHOOSE_WHAT_TO_MANAGE
+                + Fore.BLUE,
+                choices=[
+                    new_repo,
+                    existing_repo,
+                    " Everything: dotfiles, packages, fonts and app configs",
+                ],
+            )
+        ]
+    )
+    if not answers:
+        # Cancelled. Nothing is set up yet, so the next run asks again.
+        sys.exit(1)
+    default_path = get_default_dotfiles_path()
+    if answers["choice"] == existing_repo:
+        source = ""
+        while not source:
+            print_green_bold(Messages.ENTER_EXISTING_REPO)
+            source = input().strip()
+        if find_local_repo(source):
+            return None, source
+        print_green_bold(Messages.ENTER_CLONE_PATH.format(default_path=default_path))
+        return input().strip() or default_path, source
+    if answers["choice"] == new_repo:
+        print_green_bold(
+            Messages.ENTER_DOTFILES_REPO_PATH.format(default_path=default_path)
+        )
+        return input().strip() or default_path, None
+    return None, None
+
+
+def action_prompt(choices: list[str]) -> str:
     """
     Prompt user for an action.
     """
@@ -166,22 +216,7 @@ def main_menu_prompt():
         inquirer.List(
             "choice",
             message=Fore.GREEN + Style.BRIGHT + Messages.CHOOSE_ACTION + Fore.BLUE,
-            choices=[
-                " Back up all",
-                " Back up configs",
-                " Back up dotfiles",
-                " Back up fonts",
-                " Back up packages",
-                " Reinstall all",
-                " Reinstall configs",
-                " Reinstall dotfiles",
-                " Reinstall fonts",
-                " Reinstall packages",
-                " Add path to config",
-                " Remove path from config",
-                " Edit config",
-                " Destroy backup",
-            ],
+            choices=choices,
         ),
     ]
 
@@ -193,3 +228,38 @@ def main_menu_prompt():
             return choice.strip().lower()
 
     raise ValueError(Messages.INVALID_CHOICE)
+
+
+def main_menu_prompt():
+    return action_prompt(
+        [
+            " Back up all",
+            " Back up configs",
+            " Back up dotfiles",
+            " Back up fonts",
+            " Back up packages",
+            " Reinstall all",
+            " Reinstall configs",
+            " Reinstall dotfiles",
+            " Reinstall fonts",
+            " Reinstall packages",
+            " Add path to config",
+            " Remove path from config",
+            " Edit config",
+            " Destroy backup",
+        ]
+    )
+
+
+def dotfiles_menu_prompt():
+    """The menu for when only a dotfiles repo is managed."""
+    return action_prompt(
+        [
+            " Back up dotfiles",
+            " Sync dotfiles",
+            " Reinstall dotfiles",
+            " Add path to config",
+            " Remove path from config",
+            " Edit config",
+        ]
+    )

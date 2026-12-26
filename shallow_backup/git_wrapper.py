@@ -89,7 +89,8 @@ def safe_git_init(dir_path) -> tuple[git.Repo, bool]:
     If there is no git repo inside the dir_path, initialize one.
     Returns tuple of (git.Repo, bool new_git_repo_created)
     """
-    if not os.path.isdir(os.path.join(dir_path, ".git")):
+    # .git is a file in worktrees and submodules
+    if not os.path.exists(os.path.join(dir_path, ".git")):
         print_yellow_bold(Messages.INITIALIZING_GIT_REPO)
         try:
             repo = git.Repo.init(dir_path)
