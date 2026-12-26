@@ -403,7 +403,7 @@ If you'd like to modify which files are backed up, you can edit the `JSON` confi
 
 You only need one of these keys:
 
-- `dotfiles_path` is the path of a dotfiles repo. If it's set, `shallow-backup` only manages that repo, and ignores `backup_path`.
+- `dotfiles_path` is the path of a dotfiles repo. If it's set, `shallow-backup` only manages that repo, and ignores `backup_path`. If you have both, each run says so.
 - `backup_path` is the path of a full backup. The default is `$XDG_DATA_HOME/shallow-backup`, or `~/.local/share/shallow-backup`.
 
 #### Default dotfiles

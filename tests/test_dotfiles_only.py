@@ -885,3 +885,42 @@ def test_backup_ends_with_a_summary_of_copy_errors(sandbox, dots, answer):
     assert " - ~/.linuxrc (kept the copy from an earlier backup)" in summary
     assert (dots / ".zshrc").read_text() == "new"
     assert (dots / ".linuxrc").read_text() == "only on linux"
+
+
+def test_ignored_backup_path_is_explained(sandbox, dots, answer):
+    answer()
+    # The backup_path of the sandbox isn't the default, so it's kept
+    run("--dots-repo", str(dots))
+    config = sandbox.read_config()
+    assert list(config)[:2] == ["dotfiles_path", "backup_path"]
+    output = run("--backup-dots", "--dry-run")
+    assert f"backup_path ({sandbox.backup}) is ignored" in output
+
+    del config["backup_path"]
+    sandbox.config_path.write_text(json.dumps(config))
+    assert "is ignored" not in run("--backup-dots", "--dry-run")
+
+
+def test_backup_path_is_not_ignored_without_dotfiles_path(sandbox, answer):
+    answer()
+    assert "is ignored" not in run("--backup-dots", "--dry-run")
+
+
+def test_paths_are_moved_to_the_top_of_an_existing_config(sandbox, dots, answer):
+    answer(" No", " No")  # Don't commit
+    run("--dots-repo", str(dots))
+    config = sandbox.read_config()
+    paths = {key: config.pop(key) for key in ("backup_path", "dotfiles_path")}
+    before = json.dumps({**config, **paths}, indent=2)
+    sandbox.config_path.write_text(before)
+
+    run("--backup-dots", "--dry-run")
+    assert sandbox.config_path.read_text() == before
+
+    assert "Moved dotfiles_path" in run("--backup-dots")
+    after = sandbox.config_path.read_text()
+    assert list(json.loads(after))[:2] == ["dotfiles_path", "backup_path"]
+    assert json.loads(after) == json.loads(before)
+
+    assert "Moved dotfiles_path" not in run("--backup-dots")
+    assert sandbox.config_path.read_text() == after
