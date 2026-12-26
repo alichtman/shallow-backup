@@ -22,6 +22,7 @@ from .printing import (
 from .utils import (
     evaluate_condition,
     exit_if_dir_is_empty,
+    expand_to_abs_path,
     find_path_for_permission_error_reporting,
     get_abs_path_subfiles,
     run_cmd,
@@ -162,7 +163,8 @@ def reinstall_configs(configs_path: str, dry_run: bool = False, verbose: bool = 
 
     config = get_config()
     for dest_path, backup_loc in config[ConfigKeys.CONFIG_MAPPING].items():
-        source_path = os.path.join(configs_path, backup_loc)
+        dest_path = expand_to_abs_path(dest_path)
+        source_path = expand_to_abs_path(os.path.join(configs_path, backup_loc))
 
         if verbose:
             print_dry_run_copy_info(source_path, dest_path)

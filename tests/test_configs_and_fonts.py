@@ -89,6 +89,34 @@ def test_reinstall_config_creates_missing_parent_folder(configs, saved_configs):
     assert (configs / "settings.json").read_text() == "saved settings"
 
 
+@pytest.mark.parametrize("prefix", ["~", "$HOME", "${HOME}"])
+def test_configs_expand_home_and_variables(sandbox, monkeypatch, prefix):
+    """The same config works for users with different home directories."""
+    monkeypatch.setenv("APP_NAME", "my app")
+    sandbox.write_config(
+        config_mapping={
+            f"{prefix}/app/settings.json": "$APP_NAME/settings",
+            f"{prefix}/app/folder": "$APP_NAME/folder",
+        }
+    )
+    app = sandbox.home / "app"
+    (app / "folder").mkdir(parents=True)
+    (app / "settings.json").write_text("settings")
+    (app / "folder/snippet").write_text("snippet")
+    dest = sandbox.backup / "configs"
+
+    backup_configs(str(dest), skip=True)
+    assert (dest / "my app/settings").read_text() == "settings"
+    assert (dest / "my app/folder/snippet").read_text() == "snippet"
+
+    other_home = sandbox.root / "other-home"
+    other_home.mkdir()
+    monkeypatch.setenv("HOME", str(other_home))
+    reinstall_configs(str(dest))
+    assert (other_home / "app/settings.json").read_text() == "settings"
+    assert (other_home / "app/folder/snippet").read_text() == "snippet"
+
+
 @pytest.fixture
 def fonts_dir(sandbox, monkeypatch):
     fonts = sandbox.root / "system-fonts"

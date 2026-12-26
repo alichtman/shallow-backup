@@ -435,10 +435,12 @@ Here's a short example config. This one only backs up and installs `kitty`'s con
 	"root-gitignore": [".DS_Store", "dotfiles/.ssh", "dotfiles/.pypirc"],
 	"dotfiles-gitignore": [".DS_Store", ".ssh", ".pypirc"],
 	"config_mapping": {
-		"/Users/me/Library/Preferences/com.apple.Terminal.plist": "terminal_plist"
+		"~/Library/Preferences/com.apple.Terminal.plist": "terminal_plist"
 	}
 }
 ```
+
+Paths in `config_mapping` can use `~` and environment variables like `$HOME`, so the same config works on computers with different usernames. The names they're saved under can use environment variables too.
 
 For a full config, see the one in [my dotfiles](https://github.com/alichtman/dotfiles/blob/main/.config/shallow-backup.json).
 

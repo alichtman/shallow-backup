@@ -32,6 +32,7 @@ from .utils import (
     copy_errors,
     copyfile_with_exception_handler,
     evaluate_condition,
+    expand_to_abs_path,
     is_excluded_dir,
     mkdir_overwrite,
     overwrite_dir_prompt_if_needed,
@@ -211,7 +212,8 @@ def backup_configs(
     Creates `configs` directory and places config backups there.
     Configs are application settings, generally. .plist files count.
     In the config file, the value of the configs dictionary is the dest
-    path relative to the configs/ directory.
+    path relative to the configs/ directory. Both can contain environment variables,
+    and the path of the config can start with ~.
     """
     print_section_header(Messages.CONFIGS_HEADER, Fore.BLUE)
     # Don't clear any directories if this is a dry run
@@ -223,7 +225,8 @@ def backup_configs(
 
     # backup config files + dirs in backup_path/<target>/
     for config_path, target in config[ConfigKeys.CONFIG_MAPPING].items():
-        dest = os.path.join(backup_path, target)
+        config_path = expand_to_abs_path(config_path)
+        dest = expand_to_abs_path(os.path.join(backup_path, target))
 
         if verbose:
             print_dry_run_copy_info(config_path, dest)
