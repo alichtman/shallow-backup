@@ -418,18 +418,26 @@ def back_up_in_place(dotfiles_path: str, dry_run: bool, verbose: bool) -> None:
 
 
 def back_up(
-    dotfiles_path: str, remote: str | None, dry_run: bool, verbose: bool
+    dotfiles_path: str,
+    remote: str | None,
+    dry_run: bool,
+    verbose: bool,
+    auto_commit: bool = False,
+    auto_push: bool = False,
 ) -> None:
     if dry_run:
         back_up_in_place(dotfiles_path, dry_run, verbose)
         git_add_all_commit_push(None, dry_run=True)
         return
     repo, is_new = safe_git_init(dotfiles_path)
-    if is_new and not remote:
+    if is_new and not remote and not auto_commit:
         git_url_prompt(repo)
     create_gitignore(dotfiles_path, ConfigKeys.DOTFILES_GITIGNORE)
     back_up_in_place(dotfiles_path, dry_run, verbose)
-    git_add_all_commit_push(repo)
+    if auto_commit:
+        git_add_all_commit_push(repo, auto_commit=True, auto_push=auto_push)
+    else:
+        git_add_all_commit_push(repo)
     record_matching_files(dotfiles_path, os.path.expanduser("~"))
 
 
@@ -521,6 +529,8 @@ def run_dotfiles_only(
     dry_run: bool = False,
     verbose: bool = False,
     ai_tool: str | bool | None = None,
+    auto_commit: bool = False,
+    auto_push: bool = False,
 ) -> int:
     """
     :param action: "back up", "reinstall", "restore" or "sync". Shows a menu if it's None.
@@ -555,7 +565,14 @@ def run_dotfiles_only(
     saved_path = get_config().get(ConfigKeys.DOTFILES_PATH)
     exit_code = 0
     if action == "back up":
-        back_up(dotfiles_path, remote, dry_run, verbose)
+        back_up(
+            dotfiles_path,
+            remote,
+            dry_run,
+            verbose,
+            auto_commit=auto_commit,
+            auto_push=auto_push,
+        )
     elif action == "reinstall":
         reinstall(dotfiles_path, dry_run, verbose)
     elif action == "restore":

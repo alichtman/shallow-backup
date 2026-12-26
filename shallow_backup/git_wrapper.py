@@ -104,7 +104,12 @@ def safe_git_init(dir_path) -> tuple[git.Repo, bool]:
         return repo, False
 
 
-def handle_separate_git_dir_in_dotfiles(dotfiles_path: Path, dry_run: bool = False):
+def handle_separate_git_dir_in_dotfiles(
+    dotfiles_path: Path,
+    dry_run: bool = False,
+    auto_commit: bool = False,
+    auto_push: bool = False,
+):
     print_yellow_bold(Messages.CHECKING_FOR_NESTED_REPO)
     # In a dry run, the dotfiles directory might not exist
     if os.path.exists(os.path.join(dotfiles_path, ".git")):
@@ -113,6 +118,13 @@ def handle_separate_git_dir_in_dotfiles(dotfiles_path: Path, dry_run: bool = Fal
             print_green_bold(Messages.NESTED_REPO_DIRTY)
             if dry_run:
                 git_add_all_commit_push(dotfiles_repo, dry_run=True)
+                return
+            if auto_commit:
+                print_green_bold(Messages.ENTERING_NESTED_REPO)
+                git_add_all_commit_push(
+                    dotfiles_repo, auto_commit=True, auto_push=auto_push
+                )
+                print_green_bold(Messages.LEAVING_NESTED_REPO)
                 return
             print_green_bold(Messages.COMMIT_NESTED_REPO_FIRST)
             if prompt_yes_no(
@@ -135,7 +147,7 @@ def git_add_all_and_print_status(repo: git.Repo):
     print(repo.git.status())
 
 
-def install_trufflehog_git_hook(repo: git.Repo):
+def install_trufflehog_git_hook(repo: git.Repo, auto_commit: bool = False):
     """
     Make sure trufflehog and pre-commit are installed and on the PATH. Then register a pre-commit hook for the repo.
     """
@@ -157,10 +169,10 @@ def install_trufflehog_git_hook(repo: git.Repo):
 
     if not which("trufflehog"):
         print_red_bold(Messages.TRUFFLEHOG_NOT_INSTALLED)
-        sys.exit()
+        sys.exit(1 if auto_commit else 0)
     if not which("pre-commit"):
         print_red_bold(Messages.PRE_COMMIT_NOT_INSTALLED)
-        sys.exit()
+        sys.exit(1 if auto_commit else 0)
 
     precommit_file = Path(repo.working_dir) / ".pre-commit-config.yaml"
     if not precommit_file.exists():
@@ -184,7 +196,9 @@ def install_trufflehog_git_hook(repo: git.Repo):
                 print_yellow_bold(Messages.PRE_COMMIT_CONFIG_OUTDATED)
                 print(colored_diff)
 
-                if prompt_yes_no(Messages.CONFIRM_PRE_COMMIT_UPDATE, Fore.YELLOW):
+                if not auto_commit and prompt_yes_no(
+                    Messages.CONFIRM_PRE_COMMIT_UPDATE, Fore.YELLOW
+                ):
                     print_yellow_bold(Messages.UPDATING_PRE_COMMIT_CONFIG)
                     update_precommit_file()
 
@@ -192,39 +206,51 @@ def install_trufflehog_git_hook(repo: git.Repo):
     subprocess.call("pre-commit install", cwd=repo.working_dir, shell=True)
 
 
-def git_add_all_commit_push(repo: git.Repo | None, dry_run: bool = False):
+def git_add_all_commit_push(
+    repo: git.Repo | None,
+    dry_run: bool = False,
+    auto_commit: bool = False,
+    auto_push: bool = False,
+):
     """
     Stages all changed files in dir_path and its children folders for commit,
     commits them and pushes to a remote if it's configured.
 
     :param git.repo repo: The repo. None if a dry run would have created it.
     :param dry_run: Don't change anything, including the index and the git hooks.
+    :param auto_commit: Commit without interactive prompts or opening an editor.
+    :param auto_push: When auto_commit is True, push to origin without prompting.
     """
     if dry_run:
         print_yellow_bold(Messages.DRY_RUN_COMMIT)
         return
-    install_trufflehog_git_hook(repo)
+    install_trufflehog_git_hook(repo, auto_commit=auto_commit)
     if repo.is_dirty(untracked_files=True):
         git_add_all_and_print_status(repo)
-        if not prompt_yes_no(
+        if not auto_commit and not prompt_yes_no(
             Messages.CONFIRM_COMMIT,
             Fore.YELLOW,
         ):
             return
         print_yellow_bold(Messages.COMMITTING)
-        process = subprocess.run(
-            ["git", "commit", "--verbose"], cwd=repo.working_dir, check=False
+        commit_cmd = (
+            ["git", "commit", "-m", Messages.AUTO_BACKUP_COMMIT_MESSAGE]
+            if auto_commit
+            else ["git", "commit", "--verbose"]
         )
+        process = subprocess.run(commit_cmd, cwd=repo.working_dir, check=False)
         if process.returncode != 0:
             print_red_bold(Messages.COMMIT_FAILED)
             sys.exit(1)
         else:
             print_yellow_bold(Messages.COMMIT_SUCCEEDED)
 
-        if prompt_yes_no(
-            Messages.CONFIRM_PUSH_BACKUP,
-            Fore.YELLOW,
-        ) and "origin" in [remote.name for remote in repo.remotes]:
+        should_push = (
+            auto_push
+            if auto_commit
+            else prompt_yes_no(Messages.CONFIRM_PUSH_BACKUP, Fore.YELLOW)
+        )
+        if should_push and "origin" in [remote.name for remote in repo.remotes]:
             print_path_yellow(
                 Messages.PUSHING,
                 f"{repo.remotes.origin.url}[origin/{repo.active_branch.name}]...",

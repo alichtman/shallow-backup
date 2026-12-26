@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import os
-import re
-import subprocess
 import sys
 from dataclasses import dataclass
 from shlex import quote
 from shutil import which
 
-from .config import ConfigKeys
+from crontab import CronSlices, CronTab
+
+from .config import ConfigKeys, get_config_path, write_config
 from .messages import Messages
 from .printing import (
     print_blue_bold,
@@ -18,55 +18,11 @@ from .printing import (
     print_yellow_bold,
 )
 
-CRON_MARKER = "# shallow-backup"
-
-CRON_MACROS = frozenset(
-    {
-        "@yearly",
-        "@annually",
-        "@monthly",
-        "@weekly",
-        "@daily",
-        "@midnight",
-        "@hourly",
-        "@reboot",
-    }
-)
+CRON_COMMENT = "shallow-backup"
 
 VALID_TARGETS = ("all", "dotfiles", "configs", "packages", "fonts")
 
-MONTH_NAMES = {
-    "jan": 1,
-    "feb": 2,
-    "mar": 3,
-    "apr": 4,
-    "may": 5,
-    "jun": 6,
-    "jul": 7,
-    "aug": 8,
-    "sep": 9,
-    "oct": 10,
-    "nov": 11,
-    "dec": 12,
-}
-
-DOW_NAMES = {
-    "sun": 0,
-    "mon": 1,
-    "tue": 2,
-    "wed": 3,
-    "thu": 4,
-    "fri": 5,
-    "sat": 6,
-}
-
-FIELD_SPECS = (
-    (0, 59, {}),  # minute
-    (0, 23, {}),  # hour
-    (1, 31, {}),  # day of month
-    (1, 12, MONTH_NAMES),  # month
-    (0, 7, DOW_NAMES),  # day of week
-)
+DISABLE_TOKENS = frozenset({"", "off", "none", "false", "disable"})
 
 
 @dataclass(frozen=True)
@@ -76,63 +32,6 @@ class AutoBackupSettings:
     target: str = "all"
 
 
-def _parse_cron_value(
-    token: str, min_val: int, max_val: int, names: dict[str, int]
-) -> int | None:
-    if re.fullmatch(r"\d+", token):
-        val = int(token)
-        return val if min_val <= val <= max_val else None
-    lower = token.lower()
-    if lower in names:
-        return names[lower]
-    return None
-
-
-def _is_valid_cron_field(
-    field: str, min_val: int, max_val: int, names: dict[str, int]
-) -> bool:
-    if not field:
-        return False
-    for part in field.split(","):
-        if not part:
-            return False
-        if "/" in part:
-            pieces = part.split("/")
-            if len(pieces) != 2:
-                return False
-            base, step_str = pieces
-            if not re.fullmatch(r"[1-9]\d*", step_str):
-                return False
-            step = int(step_str)
-            max_step = max_val if min_val == 1 else max_val
-            if step > max_step and not (min_val == 0 and max_val == 0):
-                return False
-        else:
-            base = part
-
-        if base == "*":
-            continue
-        if "-" in base:
-            bounds = base.split("-")
-            if len(bounds) != 2:
-                return False
-            start = _parse_cron_value(bounds[0], min_val, max_val, names)
-            end = _parse_cron_value(bounds[1], min_val, max_val, names)
-            if (
-                names is DOW_NAMES
-                and bounds[1].lower() == "sun"
-                and start is not None
-                and start > 0
-            ):
-                end = 7
-            if start is None or end is None or start > end:
-                return False
-        else:
-            if _parse_cron_value(base, min_val, max_val, names) is None:
-                return False
-    return True
-
-
 def is_valid_cron_interval(interval: str) -> bool:
     """Return True if interval is valid 5-field crontab syntax or a standard @macro."""
     if not isinstance(interval, str) or "\n" in interval or "\r" in interval:
@@ -140,15 +39,20 @@ def is_valid_cron_interval(interval: str) -> bool:
     stripped = interval.strip()
     if not stripped:
         return False
-    if stripped.lower() in CRON_MACROS:
-        return True
-    fields = stripped.split()
-    if len(fields) != 5:
+    if stripped.startswith("@"):
+        if len(stripped.split()) != 1:
+            return False
+        return bool(CronSlices.is_valid(stripped.lower()))
+    if len(stripped.split()) != 5:
         return False
-    return all(
-        _is_valid_cron_field(field, min_val, max_val, names)
-        for field, (min_val, max_val, names) in zip(fields, FIELD_SPECS)
-    )
+    return bool(CronSlices.is_valid(stripped))
+
+
+def _normalize_interval(interval: str) -> str:
+    stripped = interval.strip()
+    if stripped.startswith("@"):
+        return stripped.lower()
+    return " ".join(stripped.split())
 
 
 def get_auto_backup_settings(config: dict) -> AutoBackupSettings:
@@ -170,7 +74,7 @@ def get_auto_backup_settings(config: dict) -> AutoBackupSettings:
     if raw_interval in (None, "", False):
         normalized_interval = None
     elif isinstance(raw_interval, str) and is_valid_cron_interval(raw_interval):
-        normalized_interval = " ".join(raw_interval.strip().split())
+        normalized_interval = _normalize_interval(raw_interval)
     else:
         msg = Messages.INVALID_CRON_INTERVAL.format(interval=raw_interval)
         print_red_bold(msg)
@@ -209,90 +113,34 @@ def get_shallow_backup_command() -> str:
     return f"{quote(sys.executable)} -m shallow_backup --auto-backup"
 
 
-def format_cron_line(interval: str, command: str | None = None) -> str:
-    """Format a single crontab entry managed by shallow-backup."""
-    cmd = command or get_shallow_backup_command()
-    return f"{interval} {cmd} {CRON_MARKER}"
-
-
-def is_managed_cron_line(line: str) -> bool:
-    """Return True if a crontab line is managed by shallow-backup."""
-    stripped = line.strip()
-    return not stripped.startswith("#") and stripped.endswith(f" {CRON_MARKER}")
-
-
-def update_crontab_content(
-    existing_content: str, interval: str | None, command: str | None = None
-) -> tuple[str, bool]:
+def apply_auto_backup_to_crontab(
+    cron: CronTab, interval: str | None, command: str | None = None
+) -> tuple[str | None, bool]:
     """
-    Insert, update, or remove the shallow-backup cron entry in crontab text.
-    Returns (new_content, changed).
+    Insert, update, or remove the shallow-backup job in a CronTab object.
+    Returns (rendered_job_line_or_None, changed).
     """
-    existing_lines = existing_content.splitlines()
-    normalized_existing = "\n".join(existing_lines) + ("\n" if existing_lines else "")
+    before = cron.render()
+    existing_jobs = list(cron.find_comment(CRON_COMMENT))
 
     if interval is None:
-        kept = [line for line in existing_lines if not is_managed_cron_line(line)]
-        new_content = "\n".join(kept) + ("\n" if kept else "")
-        return new_content, new_content != normalized_existing
+        if not existing_jobs:
+            return None, False
+        cron.remove_all(comment=CRON_COMMENT)
+        return None, cron.render() != before
 
-    new_line = format_cron_line(interval, command=command)
-    updated_lines: list[str] = []
-    replaced = False
-    for line in existing_lines:
-        if is_managed_cron_line(line):
-            if not replaced:
-                updated_lines.append(new_line)
-                replaced = True
-        else:
-            updated_lines.append(line)
-    if not replaced:
-        updated_lines.append(new_line)
+    cmd = command or get_shallow_backup_command()
+    if len(existing_jobs) == 1:
+        job = existing_jobs[0]
+        job.set_command(cmd)
+        job.enable(True)
+        job.setall(interval)
+    else:
+        cron.remove_all(comment=CRON_COMMENT)
+        job = cron.new(command=cmd, comment=CRON_COMMENT)
+        job.setall(interval)
 
-    new_content = "\n".join(updated_lines) + "\n"
-    return new_content, new_content != normalized_existing
-
-
-def read_crontab() -> str:
-    """Read the current user's crontab, returning '' if none exists yet."""
-    try:
-        proc = subprocess.run(
-            ["crontab", "-l"], capture_output=True, text=True, check=False
-        )
-    except FileNotFoundError as exc:
-        raise RuntimeError(Messages.CRONTAB_NOT_FOUND) from exc
-
-    if proc.returncode == 0:
-        return proc.stdout
-    stderr = (proc.stderr or "").strip()
-    if "no crontab for" in stderr.lower():
-        return ""
-    raise RuntimeError(Messages.CRONTAB_READ_FAILED.format(error=stderr))
-
-
-def write_crontab(content: str) -> None:
-    """Write updated crontab content for the current user."""
-    try:
-        if not content.strip():
-            proc = subprocess.run(
-                ["crontab", "-r"], capture_output=True, text=True, check=False
-            )
-            stderr = (proc.stderr or "").strip()
-            if proc.returncode == 0 or "no crontab for" in stderr.lower():
-                return
-        proc = subprocess.run(
-            ["crontab", "-"],
-            input=content,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except FileNotFoundError as exc:
-        raise RuntimeError(Messages.CRONTAB_NOT_FOUND) from exc
-
-    if proc.returncode != 0:
-        stderr = (proc.stderr or "").strip()
-        raise RuntimeError(Messages.CRONTAB_WRITE_FAILED.format(error=stderr))
+    return str(job), cron.render() != before
 
 
 def ensure_cron_path() -> None:
@@ -329,25 +177,68 @@ def sync_cron_job(
         return False
 
     try:
-        existing = read_crontab()
-        new_content, changed = update_crontab_content(existing, settings.interval)
+        cron = CronTab(user=True)
+        job_line, changed = apply_auto_backup_to_crontab(cron, settings.interval)
         if not changed:
             return True
         if dry_run:
-            if settings.interval:
-                print_path_yellow(
-                    Messages.DRY_RUN_CRON_SET, format_cron_line(settings.interval)
-                )
+            if job_line is not None:
+                print_path_yellow(Messages.DRY_RUN_CRON_SET, job_line)
             else:
                 print_yellow_bold(Messages.DRY_RUN_CRON_REMOVE)
             return True
-        write_crontab(new_content)
-    except RuntimeError as err:
-        print_red_bold(str(err))
+        cron.write()
+    except FileNotFoundError:
+        print_red_bold(Messages.CRONTAB_NOT_FOUND)
+        return False
+    except (OSError, ValueError) as err:
+        print_red_bold(Messages.CRONTAB_ERROR.format(error=err))
         return False
 
-    if settings.interval:
-        print_path_blue(Messages.CRON_UPDATED, format_cron_line(settings.interval))
+    if job_line is not None:
+        print_path_blue(Messages.CRON_UPDATED, job_line)
     else:
         print_blue_bold(Messages.CRON_REMOVED)
+    return True
+
+
+def set_cron_schedule(config: dict, schedule: str, dry_run: bool = False) -> bool:
+    """
+    Set or disable the automated backup cron schedule in config and sync crontab.
+    Pass 'off', 'none', 'disable', or '' to remove the cron job.
+    """
+    stripped = schedule.strip()
+    if stripped.lower() in DISABLE_TOKENS:
+        existing_auto = config.get(ConfigKeys.AUTO_BACKUPS)
+        if isinstance(existing_auto, dict):
+            updated = {
+                **config,
+                ConfigKeys.AUTO_BACKUPS: {
+                    **existing_auto,
+                    ConfigKeys.AUTO_BACKUPS_INTERVAL: None,
+                },
+            }
+        else:
+            updated = {k: v for k, v in config.items() if k != ConfigKeys.AUTO_BACKUPS}
+    elif is_valid_cron_interval(stripped):
+        existing_auto = config.get(ConfigKeys.AUTO_BACKUPS)
+        base_auto = existing_auto if isinstance(existing_auto, dict) else {}
+        updated = {
+            **config,
+            ConfigKeys.AUTO_BACKUPS: {
+                **base_auto,
+                ConfigKeys.AUTO_BACKUPS_INTERVAL: _normalize_interval(stripped),
+            },
+        }
+    else:
+        print_red_bold(Messages.INVALID_CRON_INTERVAL.format(interval=schedule))
+        return False
+
+    if not sync_cron_job(updated, dry_run=dry_run, force_check=True):
+        return False
+
+    if dry_run:
+        print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
+    else:
+        write_config(updated)
     return True

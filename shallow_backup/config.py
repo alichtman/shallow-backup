@@ -33,6 +33,10 @@ class ConfigKeys:
     # Replaced by ROOT_GITIGNORE in v4.0
     DEFAULT_GITIGNORE = "default-gitignore"
     AI_TOOL = "ai_tool"
+    AUTO_BACKUPS = "auto-backups"
+    AUTO_BACKUPS_INTERVAL = "interval"
+    AUTO_BACKUPS_PUSH = "auto_push"
+    AUTO_BACKUPS_TARGET = "target"
     LOWEST_SUPPORTED_VERSION = "lowest_supported_version"
 
 
@@ -238,8 +242,15 @@ def add_dot_path_to_config(backup_config: dict, file_path: str) -> dict:
 
 def edit_config():
     """
-    Open the config in the default editor
+    Open the config in the default editor, then sync crontab if auto-backups changed.
     """
+    from .cron import sync_cron_job
+
     config_path = get_config_path()
+    had_auto_backups = (
+        os.path.isfile(config_path) and ConfigKeys.AUTO_BACKUPS in get_config()
+    )
     editor = os.environ.get("EDITOR", "vim")
     os.system(f"{editor} {config_path}")
+    if os.path.isfile(config_path):
+        sync_cron_job(get_config(), force_check=had_auto_backups)

@@ -37,6 +37,7 @@ I use it to manage [my dotfiles](https://github.com/alichtman/dotfiles).
   - [Keep a file out of the repo](#keep-a-file-out-of-the-repo)
   - [Combine this computer's dotfiles with your repo](#combine-this-computers-dotfiles-with-your-repo)
   - [Move from a full backup to a dotfiles repo](#move-from-a-full-backup-to-a-dotfiles-repo)
+  - [Automate backups with cron](#automate-backups-with-cron)
 - [Full backups](#full-backups)
   - [Keep your dotfiles in a separate repo](#keep-your-dotfiles-in-a-separate-repo)
   - [Restore a full backup](#restore-a-full-backup)
@@ -265,6 +266,28 @@ From then on, `--backup-dots`, `--reinstall-dots`, `--sync-dots` and the interac
 
 To go back to full backups, remove `dotfiles_path` from the config with `$ shallow-backup --edit`.
 
+#### Automate backups with cron
+
+Schedule regular non-interactive backups with `--cron`:
+
+```bash
+$ shallow-backup --cron "@daily"
+$ shallow-backup --cron "0 12 * * *"
+$ shallow-backup --cron off             # Remove the cron job
+```
+
+This saves an `auto-backups` block in your config and updates your `crontab` (managed with `python-crontab`):
+
+```json
+"auto-backups": {
+	"interval": "@daily",
+	"auto_push": false,
+	"target": "all"
+}
+```
+
+Set `"auto_push": true` to push each automated commit to `origin`, or `"target"` to one of `"all"`, `"dotfiles"`, `"configs"`, `"packages"`, or `"fonts"`. Editing the config with `shallow-backup --edit` re-syncs your `crontab`.
+
 ### Full backups
 
 ---
@@ -478,11 +501,15 @@ Usage: shallow-backup [OPTIONS]
 Options:
   --add-dot TEXT                  Add a dotfile or dotfolder to config by
                                   path.
+  --auto-backup                   Run an automated non-interactive backup.
   --backup-all                    Full back up.
   --backup-configs                Back up app config files.
   --backup-dots                   Back up dotfiles.
   --backup-fonts                  Back up installed fonts.
   --backup-packages               Back up package libraries.
+  --cron SCHEDULE                 Set cron schedule for automated backups
+                                  (e.g. '@daily', '0 0 * * *', or 'off' to
+                                  disable).
   --delete-config                 Delete config file.
   --destroy-backup                Delete backup directory.
   --dots-repo TEXT                Only manage the dotfiles repo in this

@@ -25,6 +25,12 @@ from .config import (
     safe_create_config,
     write_config,
 )
+from .cron import (
+    ensure_cron_path,
+    get_auto_backup_settings,
+    set_cron_schedule,
+    sync_cron_job,
+)
 from .dotfiles_only import run_dotfiles_only, set_dotfiles_path, set_up_restore
 from .git_wrapper import (
     create_gitignore,
@@ -170,14 +176,16 @@ def set_backup_path(backup_config: dict, new_path: str, dry_run: bool):
     write_config(backup_config)
 
 
-def set_up_backup_repo(backup_home_path: str, remote: str | None):
+def set_up_backup_repo(
+    backup_home_path: str, remote: str | None, prompt_remote: bool = True
+):
     """Create the backup directory, and set up git in it."""
     mkdir_warn_overwrite(backup_home_path)
     repo, new_git_repo_created = safe_git_init(backup_home_path)
     create_gitignore(backup_home_path, ConfigKeys.ROOT_GITIGNORE)
 
     # Prompt user for remote URL if needed
-    if new_git_repo_created and not remote:
+    if new_git_repo_created and not remote and prompt_remote:
         git_url_prompt(repo)
 
     # Set remote URL from CLI arg
@@ -203,6 +211,7 @@ def find_backup_repo(backup_home_path: str, remote: str | None) -> git.Repo | No
 def run_admin_action(
     backup_config: dict,
     add_dot: str | None,
+    cron_schedule: str | None,
     delete_config: bool,
     destroy_backup: bool,
     edit: bool,
@@ -213,6 +222,8 @@ def run_admin_action(
     if version:
         print_version_info()
     elif delete_config:
+        if ConfigKeys.AUTO_BACKUPS in backup_config:
+            sync_cron_job({}, dry_run=dry_run, force_check=True)
         if dry_run:
             print_path_yellow(Messages.DRY_RUN_DELETE_CONFIG, get_config_path())
         else:
@@ -233,6 +244,9 @@ def run_admin_action(
             print_path_yellow(Messages.DRY_RUN_DESTROY_BACKUP, backup_home_path)
         else:
             destroy_backup_dir(backup_home_path)
+    elif cron_schedule is not None:
+        if not set_cron_schedule(backup_config, cron_schedule, dry_run=dry_run):
+            sys.exit(1)
     elif dry_run:
         print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
     elif edit:
@@ -246,6 +260,12 @@ def run_admin_action(
 @click.command(context_settings={"help_option_names": ["-h", "-help", "--help"]})
 @click.option(
     "--add-dot", default=None, help="Add a dotfile or dotfolder to config by path."
+)
+@click.option(
+    "--auto-backup",
+    is_flag=True,
+    default=False,
+    help="Run an automated non-interactive backup.",
 )
 @click.option(
     "--backup-all", "backup_all_flag", is_flag=True, default=False, help="Full back up."
@@ -277,6 +297,13 @@ def run_admin_action(
     is_flag=True,
     default=False,
     help="Back up package libraries.",
+)
+@click.option(
+    "--cron",
+    "cron_schedule",
+    metavar="SCHEDULE",
+    default=None,
+    help="Set cron schedule for automated backups (e.g. '@daily', '0 0 * * *', or 'off' to disable).",
 )
 @click.option(
     "--delete-config", is_flag=True, default=False, help="Delete config file."
@@ -380,7 +407,9 @@ def run_admin_action(
 )
 def cli(
     add_dot,
+    auto_backup,
     backup_configs_flag,
+    cron_schedule,
     delete_config,
     destroy_backup,
     backup_dots_flag,
@@ -413,6 +442,9 @@ def cli(
 
     Written by Aaron Lichtman (@alichtman).
     """
+    if auto_backup:
+        ensure_cron_path()
+
     safe_create_config()
     check_if_config_upgrade_needed()
     check_insecure_config_permissions()
@@ -421,7 +453,9 @@ def cli(
     verbose = verbose or dry_run
 
     # Process CLI args
-    admin_action = any([add_dot, delete_config, destroy_backup, edit, version])
+    admin_action = any(
+        [add_dot, cron_schedule is not None, delete_config, destroy_backup, edit, version]
+    )
     # If there's more than one flag, only the first one here is used
     flags = {
         ("reinstall", "packages"): reinstall_packages_flag,
@@ -436,7 +470,7 @@ def cli(
         ("back up", "fonts"): backup_fonts_flag,
     }
     selected = next((selection for selection, flag in flags.items() if flag), None)
-    has_cli_arg = selected or no_new_backup_path_prompt or sync_dots
+    has_cli_arg = selected or no_new_backup_path_prompt or sync_dots or auto_backup
 
     if restore_dots_from_repo:
         only_dotfiles_path = set_up_restore(dots_repo, restore_dots_from_repo, dry_run)
@@ -449,7 +483,9 @@ def cli(
 
     # Perform administrative action and exit.
     if admin_action:
-        if destroy_backup and only_dotfiles_path and not (version or delete_config):
+        if destroy_backup and only_dotfiles_path and not (
+            version or delete_config or cron_schedule is not None
+        ):
             print_red_bold(
                 Messages.NOT_DELETING_DOTFILES_REPO.format(path=only_dotfiles_path)
             )
@@ -457,6 +493,7 @@ def cli(
         run_admin_action(
             backup_config,
             add_dot,
+            cron_schedule,
             delete_config,
             destroy_backup,
             edit,
@@ -464,6 +501,64 @@ def cli(
             dry_run,
         )
         sys.exit()
+
+    if auto_backup:
+        try:
+            auto_settings = get_auto_backup_settings(backup_config)
+        except ValueError:
+            sys.exit(1)
+        target = (
+            selected[1]
+            if selected and selected[0] == "back up"
+            else auto_settings.target
+        )
+        if only_dotfiles_path:
+            if new_path or target not in ("dotfiles", "all"):
+                print_red_bold(
+                    Messages.ONLY_DOTFILES_SUPPORTED.format(path=only_dotfiles_path)
+                )
+                sys.exit(1)
+            sys.exit(
+                run_dotfiles_only(
+                    expand_to_abs_path(only_dotfiles_path),
+                    "back up",
+                    remote=remote,
+                    dry_run=dry_run,
+                    verbose=verbose,
+                    auto_commit=True,
+                    auto_push=auto_settings.auto_push,
+                )
+            )
+        if new_path:
+            set_backup_path(backup_config, new_path, dry_run)
+        backup_home_path = get_backup_path(backup_config)
+        if dry_run:
+            repo = find_backup_repo(backup_home_path, remote)
+        else:
+            repo = set_up_backup_repo(
+                backup_home_path, remote, prompt_remote=False
+            )
+        back_up(target, backup_home_path, dry_run=dry_run, verbose=verbose, skip=True)
+        if target in ("all", "dotfiles"):
+            handle_separate_git_dir_in_dotfiles(
+                os.path.join(backup_home_path, "dotfiles"),
+                dry_run=dry_run,
+                auto_commit=True,
+                auto_push=auto_settings.auto_push,
+            )
+        git_add_all_commit_push(
+            repo,
+            dry_run=dry_run,
+            auto_commit=True,
+            auto_push=auto_settings.auto_push,
+        )
+        if target in ("all", "dotfiles") and not dry_run:
+            record_matching_files(os.path.join(backup_home_path, "dotfiles"))
+        sys.exit()
+
+    if ConfigKeys.AUTO_BACKUPS in backup_config:
+        if not sync_cron_job(backup_config, dry_run=dry_run):
+            sys.exit(1)
 
     # Start CLI
     if not no_splash:

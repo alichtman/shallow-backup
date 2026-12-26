@@ -226,6 +226,7 @@ class Messages:
     DRY_RUN_NEW_REPO = "Dry run: Would have set up a new backup repo in:"
     DRY_RUN_SET_REMOTE = "Dry run: Would have set remote URL to:"
     COMMITTING = "Making new commit..."
+    AUTO_BACKUP_COMMIT_MESSAGE = "Automated backup by shallow-backup"
     COMMIT_FAILED = (
         "Failed to make a commit. The two most likely reasons for this are:\n"
         "\t1. No commit message was provided.\n"
@@ -459,3 +460,22 @@ class Messages:
         "\nTo see a file as it was on this machine before this sync:\n"
         "  git -C {repo} show {ref}:<file>"
     )
+
+    # Automated backups (cron)
+    INVALID_AUTO_BACKUPS_CONFIG = (
+        "ERROR: 'auto-backups' in the config must be an object."
+    )
+    INVALID_CRON_INTERVAL = "ERROR: Invalid cron interval: {interval!r}"
+    INVALID_AUTO_PUSH_VALUE = (
+        "ERROR: 'auto_push' in 'auto-backups' must be true or false, got: {value!r}"
+    )
+    INVALID_AUTO_BACKUP_TARGET = (
+        "ERROR: Invalid auto-backup target: {target!r}. Expected one of: "
+        "all, dotfiles, configs, packages, fonts."
+    )
+    CRONTAB_NOT_FOUND = "ERROR: 'crontab' command not found on this system."
+    CRONTAB_ERROR = "ERROR: Failed to update crontab: {error}"
+    DRY_RUN_CRON_SET = "Dry run: Would have set crontab entry:"
+    DRY_RUN_CRON_REMOVE = "Dry run: Would have removed shallow-backup crontab entry."
+    CRON_UPDATED = "Updated crontab entry:"
+    CRON_REMOVED = "Removed shallow-backup crontab entry."
