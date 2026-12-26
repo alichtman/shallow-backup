@@ -353,6 +353,26 @@ def contract_home(abs_path: str) -> str:
     return abs_path
 
 
+def is_inside(path: str, directory: str) -> bool:
+    """Whether a path is the directory or in it. Follows symlinks."""
+    return Path(path).resolve().is_relative_to(Path(directory).resolve())
+
+
+def move_directory(source: str, dest: str) -> None:
+    """
+    Move a whole directory to a path that doesn't exist, or to an empty directory. On another
+    disk, the original is only deleted once everything is copied.
+    """
+    # Moving a symlink would leave the files behind
+    real_source, real_dest = os.path.realpath(source), os.path.realpath(dest)
+    os.makedirs(os.path.dirname(real_dest), exist_ok=True)
+    if os.path.isdir(real_dest):
+        os.rmdir(real_dest)
+    move(real_source, real_dest)
+    if os.path.islink(source):
+        os.unlink(source)
+
+
 def find_local_repo(url_or_path: str) -> str | None:
     """Absolute path of a git repo on disk that has its files checked out, or None for a URL."""
     path = expand_to_abs_path(url_or_path)

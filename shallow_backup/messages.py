@@ -70,10 +70,15 @@ class Messages:
     # Prompts
     CURRENT_BACKUP_PATH = "Current shallow-backup path:"
     ENTER_BACKUP_PATH = "Move it to (leave empty to cancel):"
-    BACK_UP_AFTER_MOVE = (
-        "Only the git repo was moved. Run shallow-backup --backup-all to back up the "
-        "files to the new directory."
+    NO_BACKUP_TO_MOVE = "ERROR: There is no backup in {path}"
+    NOT_MOVING_HOME = (
+        "ERROR: Not moving {path}, because your home directory or the config is in it."
     )
+    MOVE_NEEDS_EMPTY_DIRECTORY = "There are already files in:"
+    CANNOT_MOVE_INTO_ITSELF = "The backup can't be moved into itself:"
+    CONFIRM_MOVE_BACKUP = "Move everything in {source} to {dest}?"
+    MOVE_FAILED = "ERROR: Couldn't move the backup: {error}\nThe config wasn't changed."
+    MOVED_BACKUP = "Moved the backup to:"
     CONFLICTING_FLAGS = "{flags} can't be used together."
     ALL_IS_ONLY_DOTFILES = "shallow-backup only manages the dotfiles in:"
     PUBLIC_REMOTE_WARNING = (
@@ -277,11 +282,6 @@ class Messages:
     PUSH_FAILED = "git push failed!"
     EXCEPTION = "Exception:\n"
     NOTHING_TO_COMMIT = "No changes to commit..."
-    GIT_REPO_EVIDENCE = "Evidence of a git repo has been detected."
-    GIT_REPO_EXISTS = "A git repo already exists here:"
-    GITIGNORE_EXISTS = "A gitignore file already exists here:"
-    NOT_OVERWRITING_USER_DATA = "Exiting to prevent accidental deletion of user data."
-    MOVING_GIT_REPO = "Moving git repo to new location."
 
     # Automatic backups
     AUTO_BACKUPS_INVALID = (

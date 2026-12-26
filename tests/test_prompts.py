@@ -8,7 +8,7 @@ from shallow_backup.prompts import (
     add_to_config_prompt,
     git_url_prompt,
     main_menu_prompt,
-    path_update_prompt,
+    move_backup_prompt,
     remove_from_config_prompt,
 )
 
@@ -30,35 +30,135 @@ def test_main_menu(answer):
         main_menu_prompt()
 
 
-def test_path_update_cancelled(sandbox, answer):
-    before = sandbox.read_config()
-    answer(inputs=[""])
-    path_update_prompt(sandbox.read_config())
-    assert sandbox.read_config() == before
+@pytest.fixture
+def backup_with_repos(sandbox):
+    """A full backup with its own repo, and a separate dotfiles repo in it."""
+    for path in (sandbox.backup, sandbox.backup / "dotfiles"):
+        repo = git.Repo.init(path)
+        (path / "tracked").write_text("one")
+        repo.git.add("tracked")
+        repo.git.commit("-m", "one", "--no-gpg-sign")
+        (path / "tracked").write_text("not committed")
+        (path / "untracked").write_text("")
+    (sandbox.backup / "link").symlink_to("tracked")
+    return sandbox.backup
 
 
-def test_path_update_moves_repo_and_retries_on_a_file(sandbox, answer):
-    git.Repo.init(sandbox.backup)
-    (sandbox.backup / ".gitignore").write_text("ignored")
+def contents(root):
+    return {
+        path.relative_to(root): path.read_bytes() if path.is_file() else None
+        for path in root.rglob("*")
+    }
+
+
+@pytest.mark.parametrize("dest_exists", [False, True])
+def test_move_backup_moves_everything(sandbox, backup_with_repos, answer, dest_exists):
+    dest = sandbox.home / "new" / "backup"
+    if dest_exists:
+        dest.mkdir(parents=True)
+    before = contents(backup_with_repos)
+    answer(YES, inputs=["~/new/backup"])
+    move_backup_prompt(sandbox.read_config())
+
+    assert contents(dest) == before
+    assert (dest / "link").is_symlink()
+    assert not backup_with_repos.exists()
+    assert sandbox.read_config()["backup_path"] == "~/new/backup"
+    for path in (dest, dest / "dotfiles"):
+        assert git.Repo(path).git.log("--format=%s") == "one"
+        assert " M tracked" in git.Repo(path).git.status("--porcelain").splitlines()
+
+
+def test_move_backup_asks_again_for_an_unusable_path(
+    sandbox, backup_with_repos, answer, capsys
+):
     a_file = sandbox.root / "file"
     a_file.write_text("")
-    dest = sandbox.root / "moved"
-    answer(inputs=[str(a_file), str(dest)])
+    full = sandbox.root / "full"
+    full.mkdir()
+    (full / "keep").write_text("")
+    broken_link = sandbox.root / "broken"
+    broken_link.symlink_to("missing")
+    inside = backup_with_repos / "inside"
+    before = contents(backup_with_repos)
+    paths = [a_file, full, broken_link, inside, backup_with_repos, ""]
+    answer(inputs=[str(path) for path in paths])
+    config = sandbox.read_config()
+    move_backup_prompt(sandbox.read_config())
 
-    path_update_prompt(sandbox.read_config())
+    assert contents(backup_with_repos) == before
+    assert list(full.iterdir()) == [full / "keep"]
+    assert sandbox.read_config() == config
+    output = capsys.readouterr().out
+    assert output.count("There are already files in") == 2
+    assert output.count("can't be moved into itself") == 2
 
-    assert sandbox.read_config()["backup_path"] == str(dest)
-    assert (dest / ".git").is_dir()
-    assert (dest / ".gitignore").read_text() == "ignored"
+
+def test_move_backup_declined(sandbox, backup_with_repos, answer):
+    config, before = sandbox.read_config(), contents(backup_with_repos)
+    answer(NO, inputs=[str(sandbox.root / "new")])
+    move_backup_prompt(sandbox.read_config())
+    assert contents(backup_with_repos) == before
+    assert sandbox.read_config() == config
+    assert not (sandbox.root / "new").exists()
 
 
-def test_path_update_moves_repo_from_home_relative_path(sandbox, answer):
-    git.Repo.init(sandbox.home / "shallow-backup")
-    sandbox.write_config(backup_path="~/shallow-backup")
-    dest = sandbox.root / "moved"
-    answer(inputs=[str(dest)])
-    path_update_prompt(sandbox.read_config())
-    assert (dest / ".git").is_dir()
+def test_move_backup_updates_a_dotfiles_path_inside_it(
+    sandbox, backup_with_repos, answer
+):
+    sandbox.write_config(
+        manage="everything", dotfiles_path=str(backup_with_repos / "dotfiles")
+    )
+    answer(YES, inputs=["~/new"])
+    move_backup_prompt(sandbox.read_config())
+    assert sandbox.read_config()["dotfiles_path"] == "~/new/dotfiles"
+    assert (sandbox.home / "new" / "dotfiles" / ".git").is_dir()
+
+
+def test_move_backup_keeps_a_dotfiles_path_elsewhere(
+    sandbox, backup_with_repos, answer
+):
+    sandbox.write_config(manage="everything", dotfiles_path="~/dotfiles")
+    answer(YES, inputs=["~/new"])
+    move_backup_prompt(sandbox.read_config())
+    assert sandbox.read_config()["dotfiles_path"] == "~/dotfiles"
+
+
+def test_move_backup_behind_a_symlink(sandbox, backup_with_repos, answer):
+    link = sandbox.root / "link"
+    link.symlink_to(backup_with_repos.name)
+    sandbox.write_config(backup_path=str(link))
+    before = contents(backup_with_repos)
+    answer(YES, inputs=["~/new"])
+    move_backup_prompt(sandbox.read_config())
+    assert contents(sandbox.home / "new") == before
+    assert not (sandbox.home / "new").is_symlink()
+    assert not link.is_symlink() and not backup_with_repos.exists()
+
+
+@pytest.mark.parametrize("path", ["~", "/", "missing"])
+def test_move_backup_refuses_a_bad_source(sandbox, answer, path):
+    answer()
+    sandbox.write_config(backup_path=path)
+    with pytest.raises(SystemExit) as error:
+        move_backup_prompt(sandbox.read_config())
+    assert error.value.code == 1
+
+
+def test_failed_move_changes_nothing(sandbox, backup_with_repos, answer, monkeypatch):
+    """On another disk, where the backup is copied first."""
+
+    def fail(*_, **__):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr("os.rename", fail)
+    monkeypatch.setattr("shutil.copytree", fail)
+    config, before = sandbox.read_config(), contents(backup_with_repos)
+    answer(YES, inputs=[str(sandbox.root / "new")])
+    with pytest.raises(SystemExit):
+        move_backup_prompt(sandbox.read_config())
+    assert contents(backup_with_repos) == before
+    assert sandbox.read_config() == config
 
 
 def test_git_url_prompt(answer):

@@ -322,7 +322,7 @@ To go back to full backups, run `$ shallow-backup --manage everything`.
 
 3. User installed `fonts`.
 
-It creates this in `$XDG_DATA_HOME/shallow-backup`, or `~/.local/share/shallow-backup` if you don't set `$XDG_DATA_HOME`. Use another directory with `--backup-path`, or move the backup with "Move backup" in the menu. Backups from before this was the default stay where they are, usually in `~/shallow-backup`.
+It creates this in `$XDG_DATA_HOME/shallow-backup`, or `~/.local/share/shallow-backup` if you don't set `$XDG_DATA_HOME`. Use another directory with `--backup-path`, or move the backup with "Move backup" in the menu. That moves the whole directory, including your git repos. Backups from before this was the default stay where they are, usually in `~/shallow-backup`.
 
 ```shell
 shallow-backup/

@@ -25,7 +25,7 @@ SIDE_EFFECTS = [
     "git_set_remote",
     "git_url_prompt",
     "handle_separate_git_dir_in_dotfiles",
-    "path_update_prompt",
+    "move_backup_prompt",
     "add_to_config_prompt",
     "remove_from_config_prompt",
     "edit_config",
@@ -140,7 +140,7 @@ def test_reinstall_all_flag(mocks, answer):
         (" Add path to config", "add_to_config_prompt"),
         (" Remove path from config", "remove_from_config_prompt"),
         (" Edit config", "edit_config"),
-        (" Move backup", "path_update_prompt"),
+        (" Move backup", "move_backup_prompt"),
     ],
 )
 def test_menu(mocks, answer, choice, expected):

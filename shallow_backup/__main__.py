@@ -62,7 +62,7 @@ from .prompts import (
     first_run_prompt,
     git_url_prompt,
     main_menu_prompt,
-    path_update_prompt,
+    move_backup_prompt,
     remove_from_config_prompt,
 )
 from .reinstall import (
@@ -207,7 +207,7 @@ def run_from_menu(
     elif action == "move" and dry_run:
         print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
     elif action == "move":
-        path_update_prompt(get_config())
+        move_backup_prompt(get_config())
     elif target == "config":
         config_actions = {
             "edit": edit_config,

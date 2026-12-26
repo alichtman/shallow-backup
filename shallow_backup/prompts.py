@@ -12,46 +12,76 @@ from .config import (
     add_dot_path_to_config,
     get_backup_path,
     get_config,
+    get_config_path,
     get_default_dotfiles_path,
     write_config,
 )
-from .git_wrapper import git_set_remote, move_git_repo
+from .git_wrapper import git_set_remote
 from .messages import Messages
 from .printing import (
     print_blue_bold,
     print_green_bold,
     print_path_blue,
+    print_path_red,
     print_red_bold,
     print_yellow_bold,
     prompt_yes_no,
 )
 from .utils import (
     check_if_path_is_valid_dir,
+    contract_home,
     expand_to_abs_path,
     find_local_repo,
-    mkdir_warn_overwrite,
+    is_inside,
+    move_directory,
 )
 
 
-def path_update_prompt(config):
-    """Ask where to move the backup, and move its git repo there."""
-    current_path = get_backup_path(config)
+def move_backup_prompt(config: dict) -> None:
+    """Ask where to move the backup. Moves all of it, including any git repos in it."""
+    source = get_backup_path(config)
+    if not os.path.isdir(source):
+        print_red_bold(Messages.NO_BACKUP_TO_MOVE.format(path=source))
+        sys.exit(1)
+    # A backup_path that also has other things in it
+    for path in (os.path.expanduser("~"), get_config_path()):
+        if is_inside(path, source):
+            print_red_bold(Messages.NOT_MOVING_HOME.format(path=source))
+            sys.exit(1)
+
     while True:
         print_green_bold(Messages.ENTER_BACKUP_PATH)
         new_path = input().strip()
         if not new_path:
             return
-        abs_path = expand_to_abs_path(new_path)
-        if not check_if_path_is_valid_dir(abs_path):
+        dest = expand_to_abs_path(new_path)
+        if not check_if_path_is_valid_dir(dest):
             continue
+        if is_inside(dest, source):
+            print_path_red(Messages.CANNOT_MOVE_INTO_ITSELF, dest)
+        elif os.path.lexists(dest) and (not os.path.isdir(dest) or os.listdir(dest)):
+            print_path_red(Messages.MOVE_NEEDS_EMPTY_DIRECTORY, dest)
+        else:
+            break
 
-        print_path_blue(Messages.UPDATING_BACKUP_PATH, abs_path)
-        mkdir_warn_overwrite(abs_path)
-        move_git_repo(current_path, abs_path)
-        config[ConfigKeys.BACKUP_PATH] = abs_path
-        write_config(config)
-        print_yellow_bold(Messages.BACK_UP_AFTER_MOVE)
+    question = Messages.CONFIRM_MOVE_BACKUP.format(source=source, dest=dest)
+    if not prompt_yes_no(question, Fore.YELLOW):
         return
+    dotfiles_path = config.get(ConfigKeys.DOTFILES_PATH)
+    if dotfiles_path and is_inside(expand_to_abs_path(dotfiles_path), source):
+        inside = os.path.relpath(
+            os.path.realpath(expand_to_abs_path(dotfiles_path)),
+            os.path.realpath(source),
+        )
+        config[ConfigKeys.DOTFILES_PATH] = contract_home(os.path.join(dest, inside))
+    try:
+        move_directory(source, dest)
+    except OSError as err:  # Includes shutil.Error
+        print_red_bold(Messages.MOVE_FAILED.format(error=err))
+        sys.exit(1)
+    config[ConfigKeys.BACKUP_PATH] = contract_home(dest)
+    write_config(config)
+    print_path_blue(Messages.MOVED_BACKUP, dest)
 
 
 def git_url_prompt(repo):
