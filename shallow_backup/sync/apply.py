@@ -23,12 +23,21 @@ from .merge import Item
 from .plan import Plan
 
 
-def commit_merge(repo: DotfilesRepo, tree_oid: str) -> bool:
-    """Commit the merged tree to the repo. Returns False, with the repo back in its previous
-    state, if there's no commit in the end."""
+def commit_merge(
+    repo: DotfilesRepo, tree_oid: str, merge_commit: str | None = None
+) -> bool:
+    """
+    Commit the merged tree to the repo.
+    :param merge_commit: The remote's commit, if this also merges it with this computer's.
+    :return: False, with the repo back in its previous state, if there's no commit in the end
+    """
+    merge_head = repo.root / repo.text("rev-parse", "--git-path", "MERGE_HEAD")
     repo.run("read-tree", "-m", "-u", "HEAD", tree_oid)
     committed = False
     try:
+        if merge_commit:
+            # Makes git commit create a merge commit
+            merge_head.write_text(merge_commit + "\n")
         install_trufflehog_git_hook(git.Repo(repo.root))
         if (repo.root / ".pre-commit-config.yaml").exists():
             repo.run("add", ".pre-commit-config.yaml")
@@ -42,6 +51,7 @@ def commit_merge(repo: DotfilesRepo, tree_oid: str) -> bool:
         )
     finally:
         if not committed:
+            merge_head.unlink(missing_ok=True)
             repo.save_ref(FAILED_MERGE_REF, tree_oid, "Merged dotfiles, not committed")
             # The working tree was clean when we started, so this only undoes our changes.
             repo.run("read-tree", "-u", "--reset", "HEAD")

@@ -435,8 +435,13 @@ class Messages:
     AI_NO_EXPLANATION = "No explanation given. Check the diff."
     SYNC_FETCHING = "Fetching the latest changes..."
     SYNC_FETCH_FAILED = "Couldn't fetch. Syncing with the local copy of the repo."
-    SYNC_REMOTE_DIVERGED = (
-        "{repo} and its remote have both changed. Pull and resolve that first."
+    SYNC_UNRELATED_REMOTE = "{repo} and its remote have no commits in common."
+    SYNC_DRY_RUN_CONFLICTS = (
+        "The commits of the remote and this computer conflict. You'd be asked about: "
+        "{files}"
+    )
+    SYNC_CONFIRM_MERGE = (
+        "The remote has {count} new commits, and this computer has {ahead}. Merge them?"
     )
     SYNC_CONFIRM_PULL = "The remote has {count} new commits. Pull them first?"
     SYNC_PULL_FIRST = "Pull the new commits before syncing."
@@ -455,7 +460,7 @@ class Messages:
     SYNC_HEADER = "SYNCING DOTFILES"
     SYNC_NEEDS_TERMINAL = "--sync-dots asks questions, so it needs a terminal."
     SYNC_UNCOMMITTED_CHANGES = "{repo} has uncommitted changes. Commit or stash them."
-    SYNC_DRY_RUN = "Dry run: not checking the remote for new commits."
+    SYNC_DRY_RUN = "Dry run: only fetching from the remote, and not changing anything."
     AI_UNKNOWN_TOOL = (
         "\nUnknown {config_key} in the config: {ai_tool!r}. Use {tools} or false. "
         "Continuing without AI."

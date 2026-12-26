@@ -6,6 +6,7 @@ import os
 import shlex
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from colorama import Fore
@@ -24,7 +25,9 @@ from ..printing import (
 )
 from .ai_review import choose_ai_tool, review_with_ai, save_ai_tool
 from .apply import commit_merge, write_machine
-from .plan import make_plan
+from .diverged import combine_with_remote
+from .merge import CONFLICT
+from .plan import Plan, RepoVersion, make_plan
 from .prompts import ask_to_run, choose_new_files, print_plan, resolve_conflicts, review
 from .record import record_result
 
@@ -37,11 +40,20 @@ def display_path(path: Path) -> str:
         return shlex.quote(str(path))
 
 
-def update_from_remote(repo: DotfilesRepo) -> None:
-    """Fast-forward to the remote's version, since that's what we want to sync with."""
+def update_from_remote(
+    repo: DotfilesRepo,
+    home: str,
+    dry_run: bool,
+    resolve: Callable[[Plan, list[str]], None],
+) -> RepoVersion:
+    """
+    Get the remote's version, since that's what we want to sync with. Fast-forwards to it, or
+    combines it with the commits that are only on this computer. A dry run only fetches.
+    :param resolve: See combine_with_remote().
+    """
     upstream = ("rev-parse", "--abbrev-ref", "-q", "@{upstream}")
     if repo.process(*upstream).returncode != 0:
-        return
+        return RepoVersion()
     print_yellow_bold(Messages.SYNC_FETCHING)
     # Not captured, so that ssh can ask for a passphrase.
     if (
@@ -53,14 +65,21 @@ def update_from_remote(repo: DotfilesRepo) -> None:
         print_red_bold(Messages.SYNC_FETCH_FAILED)
     counts = repo.text("rev-list", "--left-right", "--count", "HEAD...@{upstream}")
     ahead, behind = (int(count) for count in counts.split())
-    if behind and ahead:
-        raise SyncError(Messages.SYNC_REMOTE_DIVERGED.format(repo=repo.root))
-    if behind:
-        if not prompt_yes_no(
-            Messages.SYNC_CONFIRM_PULL.format(count=behind), Fore.YELLOW
-        ):
-            raise SyncError(Messages.SYNC_PULL_FIRST)
-        repo.run("merge", "--ff-only", "@{upstream}")
+    if not behind:
+        return RepoVersion()
+    question = Messages.SYNC_CONFIRM_MERGE if ahead else Messages.SYNC_CONFIRM_PULL
+    if not dry_run and not prompt_yes_no(
+        question.format(count=behind, ahead=ahead), Fore.YELLOW
+    ):
+        raise SyncError(Messages.SYNC_PULL_FIRST)
+    if ahead:
+        return combine_with_remote(
+            repo, home, get_config(), config_repo_path(), resolve
+        )
+    if dry_run:
+        return RepoVersion("@{upstream}", ["@{upstream}"])
+    repo.run("merge", "--ff-only", "@{upstream}")
+    return RepoVersion()
 
 
 def sync_dotfiles(
@@ -92,8 +111,40 @@ def _sync_dotfiles(
         raise SyncError(Messages.SYNC_UNCOMMITTED_CHANGES.format(repo=repo.root))
     if dry_run:
         print_yellow_bold(Messages.SYNC_DRY_RUN)
-    else:
-        update_from_remote(repo)
+
+    new_ai_tool = None
+
+    def review_with_tool(plan: Plan, commits: list[str]) -> None:
+        nonlocal ai_tool, new_ai_tool
+        if ai_tool is None:
+            ai_tool = plan.config.get(ConfigKeys.AI_TOOL)
+            if ai_tool is None:
+                ai_tool = new_ai_tool = choose_ai_tool()
+        if ai_tool is not False and ai_tool not in ai.TOOLS:
+            print_yellow_bold(
+                Messages.AI_UNKNOWN_TOOL.format(
+                    config_key=ConfigKeys.AI_TOOL,
+                    ai_tool=ai_tool,
+                    tools=", ".join(ai.TOOLS),
+                )
+            )
+        elif ai_tool:
+            review_with_ai(repo, plan, ai_tool, commits)
+            plan.use_ai_changes()
+
+    def resolve(plan: Plan, commits: list[str]) -> None:
+        """Merge files that changed in both the remote's commits and this computer's."""
+        conflicts = [item.path for item in plan.of_kind(CONFLICT)]
+        if dry_run:
+            if conflicts:
+                print_yellow_bold(
+                    Messages.SYNC_DRY_RUN_CONFLICTS.format(files=", ".join(conflicts))
+                )
+            return
+        review_with_tool(plan, commits)
+        resolve_conflicts(repo, plan)
+
+    version = update_from_remote(repo, home, dry_run, resolve)
 
     plan = make_plan(
         repo,
@@ -101,27 +152,13 @@ def _sync_dotfiles(
         get_config(),
         config_repo_path(),
         may_run=(lambda entry, command: False) if dry_run else ask_to_run,
+        version=version,
     )
     print_plan(plan)
     if dry_run:
         return 0
 
-    new_ai_tool = None
-    if ai_tool is None:
-        ai_tool = plan.config.get(ConfigKeys.AI_TOOL)
-        if ai_tool is None:
-            ai_tool = new_ai_tool = choose_ai_tool()
-    if ai_tool is not False and ai_tool not in ai.TOOLS:
-        print_yellow_bold(
-            Messages.AI_UNKNOWN_TOOL.format(
-                config_key=ConfigKeys.AI_TOOL,
-                ai_tool=ai_tool,
-                tools=", ".join(ai.TOOLS),
-            )
-        )
-    elif ai_tool:
-        review_with_ai(repo, plan, ai_tool)
-        plan.use_ai_changes()
+    review_with_tool(plan, version.commits)
 
     choose_new_files(plan)
     managed = {item.path for item in plan.items}
@@ -132,8 +169,11 @@ def _sync_dotfiles(
             save_choice_directly = not save_ai_tool(
                 repo, plan, config_repo_path(), new_ai_tool
             )
-        tree_oid = repo.tree_with_dotfiles(managed, plan.merged_tree())
-        repo_changed = tree_oid != repo.text("rev-parse", "HEAD^{tree}")
+        tree_oid = repo.tree_with_dotfiles(managed, plan.merged_tree(), version.treeish)
+        # Merging the remote's commits needs a commit even if this computer's version is kept
+        repo_changed = version.merge_commit is not None or tree_oid != repo.text(
+            "rev-parse", "HEAD^{tree}"
+        )
         changed = repo_changed or plan.to_install() or plan.to_delete()
         choice = review(repo, plan, tree_oid) if changed else "apply"
         if choice != "discard-ai":
@@ -148,7 +188,7 @@ def _sync_dotfiles(
         repo.save_ref(
             PRE_SYNC_REF, repo.write_tree(plan.installed), "Dotfiles before the sync"
         )
-        if repo_changed and not commit_merge(repo, tree_oid):
+        if repo_changed and not commit_merge(repo, tree_oid, version.merge_commit):
             raise SyncError(
                 Messages.SYNC_COMMIT_FAILED.format(
                     repo=display_path(repo.root), ref=FAILED_MERGE_REF

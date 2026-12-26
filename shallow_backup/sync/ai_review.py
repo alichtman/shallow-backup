@@ -62,10 +62,11 @@ def save_ai_tool(repo: DotfilesRepo, plan: Plan, config_path: str, value) -> boo
 
 
 def files_for_ai(
-    repo: DotfilesRepo, plan: Plan
+    repo: DotfilesRepo, plan: Plan, commits: list[str]
 ) -> tuple[list[ai.ReviewFile], list[tuple[str, str]]]:
     """Returns the files that need judgment, and the ones that do but can't be reviewed,
-    with the reason. Files that only changed on one side don't need a review."""
+    with the reason. Files that only changed on one side don't need a review.
+    :param commits: Show the messages of these commits and the ones before them."""
     files, left_out = [], []
     for item in plan.items:
         if item.kind == CONFLICT:
@@ -103,8 +104,8 @@ def files_for_ai(
             continue
         # The ./ stops git from reading `:etc/zshenv` as pathspec magic.
         path = f"./{repo.prefix}{item.path}"
-        log = ("log", "-8", "--date=short", "--format=%h %ad %s", "--", path)
-        history = repo.text(*log).splitlines()
+        log = ("log", "-8", "--date=short", "--format=%h %ad %s")
+        history = repo.text(*log, *commits, "--", path).splitlines()
         files.append(ai.ReviewFile(item.path, why, contents, versions, history))
     return files, left_out
 
@@ -147,11 +148,13 @@ def print_files_for_ai(
             print(f"  {path}\n    {reason}")
 
 
-def review_with_ai(repo: DotfilesRepo, plan: Plan, key: str) -> None:
+def review_with_ai(
+    repo: DotfilesRepo, plan: Plan, key: str, commits: list[str]
+) -> None:
     """Let the AI tool improve the merge. If anything goes wrong, the sync goes on without
     it, so this doesn't raise errors."""
     tool = ai.TOOLS[key]
-    files, left_out = files_for_ai(repo, plan)
+    files, left_out = files_for_ai(repo, plan, commits)
     if not files:
         return
     if not shutil.which(tool.command[0]):

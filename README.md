@@ -163,12 +163,12 @@ To also back up packages, fonts and app configs, choose **Everything** when you'
 
 Run `shallow-backup --sync-dots` on each computer. It:
 
-1. Pulls the latest changes from the remote.
+1. Pulls the latest changes from the remote. If this computer has commits that aren't pushed yet, it merges both.
 2. Merges the dotfiles on this computer with the ones in the repo. It remembers which version of each file it last synced, so it can tell a change you made here from a change that this computer never got.
 3. Shows you what will change, and asks about conflicts, new files and deletions. Nothing is changed until you choose to commit and install.
 4. Commits the result, installs it on this computer, and offers to push it.
 
-Add `--dry-run` to only see what would change.
+Add `--dry-run` to only see what would change. It fetches from the remote, but doesn't merge anything.
 
 If the repo's config has a new [`backup_condition` or `reinstall_condition`](#conditional-backup-and-reinstallation), you're asked before that command runs. `--dry-run` never runs new ones.
 

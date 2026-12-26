@@ -555,3 +555,212 @@ def test_conditions_of_this_machine_run_without_asking(env, answers, tmp_path, c
 
 def test_control_characters_cannot_hide_a_command():
     assert printable("evil\r\x1b[2Ktrue") == "evil\\r\\x1b[2Ktrue"
+
+
+# Both the remote and this computer have new commits
+
+
+@pytest.fixture
+def diverge(env, tmp_path, answers):
+    """Commit different files to the remote and to this computer's repo."""
+
+    def diverge(before, remote, local, installed=None):
+        simple(env, before)
+        url = tmp_path / "remote.git"
+        env.git("clone", "-q", "--bare", ".", str(url))
+        env.git("remote", "add", "origin", str(url))
+        env.git("push", "-q", "-u", "origin", "main")
+        env.commit(remote, "remote")
+        env.git("push", "-q")
+        env.git("reset", "-q", "--hard", "HEAD~1")
+        # Like a backup
+        env.install(local if installed is None else installed)
+        env.commit(local, "local")
+        env.record()
+        answers.update(yes_no=[True, True])
+
+    return diverge
+
+
+def assert_merged(env, remote):
+    """The repo has a pushed merge commit, and nothing is left over."""
+    assert env.git("log", "-1", "--format=%p").count(" ") == 1
+    assert env.git("log", "-1", "--format=%s", "HEAD^2") == remote
+    assert env.git("rev-parse", "origin/main") == env.git("rev-parse", "HEAD")
+    assert env.git("status", "--porcelain") == ""
+    assert not (env.root / ".git" / "MERGE_HEAD").exists()
+
+
+def test_diverged_commits_are_merged(env, answers, diverge):
+    diverge(
+        before={
+            CONFIG: config_text([".a", ".b", ".c"]),
+            ".a": LINES,
+            ".b": "1\n",
+            ".c": "1\n",
+        },
+        remote={".a": LINES + "remote\n", ".b": "remote\n", "README.md": "hi\n"},
+        local={".a": "local\n" + LINES, ".c": "local\n"},
+    )
+    answers["choose"] = ["apply"]
+    assert env.sync() == 0
+    assert_merged(env, "remote")
+    expected = {".a": "local\n" + LINES + "remote\n", ".b": "remote\n", ".c": "local\n"}
+    for path, contents in expected.items():
+        assert env.installed(path) == env.committed(path) == contents
+    assert env.committed("README.md") == "hi\n"
+    assert env.kinds() == {}
+
+
+@pytest.mark.parametrize(
+    ("choice", "result"), [("repo", "remote\n"), ("machine", "local\n")]
+)
+def test_diverged_conflict(env, answers, diverge, choice, result):
+    diverge({".a": "1\n"}, remote={".a": "remote\n"}, local={".a": "local\n"})
+    answers["choose"] = [choice, "apply"]
+    assert env.sync() == 0
+    assert_merged(env, "remote")
+    assert env.installed(".a") == env.committed(".a") == result
+
+
+def test_diverged_new_file_on_both_sides(env, answers, diverge):
+    config = config_text([".a", ".new"])
+    both = {CONFIG: config}
+    diverge(
+        {".a": "1\n"},
+        remote={**both, ".new": "remote\n"},
+        local={**both, ".new": "local\n"},
+    )
+    answers["choose"] = ["machine", "apply"]
+    assert env.sync() == 0
+    assert env.installed(".new") == env.committed(".new") == "local\n"
+
+
+def test_diverged_with_changes_that_are_not_backed_up(env, answers, diverge):
+    diverge(
+        {".a": LINES},
+        remote={".a": LINES + "remote\n"},
+        local={".a": "local\n" + LINES},
+    )
+    env.install({".a": "newer\nlocal\n" + LINES})
+    answers["choose"] = ["apply"]
+    assert env.sync() == 0
+    merged = "newer\nlocal\n" + LINES + "remote\n"
+    assert env.installed(".a") == env.committed(".a") == merged
+
+
+def test_diverged_commit_that_was_never_installed(env, answers, diverge):
+    """Edited in the repo by hand, so the installed file doesn't have the change."""
+    diverge(
+        {".a": LINES},
+        remote={".a": LINES + "remote\n"},
+        local={".a": "by hand\n" + LINES},
+        installed={},
+    )
+    answers["choose"] = ["apply"]
+    assert env.sync() == 0
+    merged = "by hand\n" + LINES + "remote\n"
+    assert env.installed(".a") == env.committed(".a") == merged
+
+
+def test_diverged_file_that_is_not_synced(env, answers, diverge):
+    """Like a file that was removed from the config. No side may be dropped silently."""
+    diverge(
+        {".a": "1\n", "notes": "1\n", "clean": LINES},
+        remote={"notes": "remote\n", "clean": LINES + "remote\n"},
+        local={"notes": "local\n", "clean": "local\n" + LINES},
+        installed={},
+    )
+    config = config_text([".a"])
+    env.install({CONFIG: config})
+    env.commit({CONFIG: config})
+    answers["choose"] = ["machine", "apply"]
+    assert env.sync() == 0
+    assert env.committed("notes") == "local\n"
+    assert env.committed("clean") == "local\n" + LINES + "remote\n"
+
+
+def test_diverged_file_with_a_backup_condition(env, answers, diverge):
+    entries = {".a": {"backup_condition": "false"}}
+    files = {CONFIG: config_text(entries)}
+    diverge({".a": "1\n", **files}, remote={".a": "remote\n"}, local={".a": "local\n"})
+    answers["choose"] = ["machine", "apply"]
+    assert env.sync() == 0
+    assert env.committed(".a") == "local\n"
+
+
+def test_diverged_deletion(env, answers, diverge):
+    diverge({".a": "1\n"}, remote={".a": None}, local={".a": "local\n"})
+    answers["choose"] = ["machine", "apply"]
+    assert env.sync() == 0
+    assert_merged(env, "remote")
+    assert env.installed(".a") == env.committed(".a") == "local\n"
+
+
+@pytest.mark.parametrize("stop", ["decline", "quit", "commit fails"])
+def test_diverged_can_be_stopped(env, answers, diverge, monkeypatch, stop):
+    diverge({".a": "1\n"}, remote={".a": "remote\n"}, local={".a": "local\n"})
+    if stop == "decline":
+        answers["yes_no"] = [False]
+    answers["choose"] = ["repo", "quit" if stop == "quit" else "apply"]
+    if stop == "commit fails":
+        monkeypatch.setenv("GIT_EDITOR", "false")
+    before = env.git("rev-parse", "HEAD")
+    assert env.sync() == 1
+    assert env.git("rev-parse", "HEAD") == before
+    assert env.git("status", "--porcelain") == ""
+    assert not (env.root / ".git" / "MERGE_HEAD").exists()
+    assert env.installed(".a") == env.committed(".a") == "local\n"
+
+
+def test_diverged_backup_repo(env, answers, diverge):
+    """Without a separate dotfiles repo, the rest of the backup is merged too."""
+    subprocess.run(["rm", "-rf", str(env.dots / ".git")], check=True)
+    env.root = env.dots.parent
+    env.init()
+    write(env.root, {"packages/brew.txt": "1\n"})
+    diverge(
+        {".a": LINES},
+        remote={".a": LINES + "remote\n", "../packages/brew.txt": "remote\n"},
+        local={".a": "local\n" + LINES, "../packages/brew.txt": "local\n"},
+        installed={".a": "local\n" + LINES},
+    )
+    answers["choose"] = ["machine", "apply"]
+    assert env.sync() == 0
+    assert_merged(env, "remote")
+    assert env.committed("dotfiles/.a") == "local\n" + LINES + "remote\n"
+    assert env.committed("packages/brew.txt") == "local\n"
+
+
+def assert_dry_run_changes_nothing(env):
+    def state():
+        head = env.git("rev-parse", "HEAD"), env.git("status", "--porcelain")
+        return head, env.git("rev-parse", SYNCED_REF), env.installed(".a")
+
+    before = state()
+    assert env.sync(dry_run=True) == 0
+    assert state() == before
+
+
+def test_dry_run_shows_new_commits_from_the_remote(env, answers, diverge, capsys):
+    diverge({".a": "1\n"}, remote={".a": "remote\n"}, local={".dir/b": "local\n"})
+    env.git("reset", "-q", "--hard", "HEAD~1")
+    # Only known after fetching
+    env.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    assert_dry_run_changes_nothing(env)
+    output = capsys.readouterr().out
+    assert ".a" in output.split("only fetching")[1]
+
+
+def test_dry_run_shows_diverged_commits(env, answers, diverge, capsys):
+    diverge(
+        {".a": "1\n", "notes": "1\n"},
+        remote={".a": "remote\n", "notes": "remote\n"},
+        local={".a": "local\n", "notes": "local\n"},
+        installed={".a": "local\n"},
+    )
+    env.git("update-ref", "refs/remotes/origin/main", "HEAD~1")
+    assert_dry_run_changes_nothing(env)
+    output = capsys.readouterr().out
+    assert "You'd be asked about: notes" in output
+    assert ".a" in output.split("Conflicts:")[1]

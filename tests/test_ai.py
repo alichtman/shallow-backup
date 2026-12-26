@@ -85,6 +85,60 @@ def test_ai_resolves_a_conflict(env, answers, claude, capsys):  # noqa: F811
     assert not ai.review_dir().exists()
 
 
+def test_ai_resolves_a_conflict_between_commits(env, answers, claude, tmp_path):  # noqa: F811
+    """The remote and this computer both have new commits."""
+    files = {CONFIG: with_tool("claude"), ".a": CONFLICT_BASE}
+    env.commit(files)
+    env.install(files)
+    remote = tmp_path / "remote.git"
+    env.git("clone", "-q", "--bare", ".", str(remote))
+    env.git("remote", "add", "origin", str(remote))
+    env.git("push", "-q", "-u", "origin", "main")
+    env.commit({".a": "repo\n"}, message="why the remote changed")
+    env.git("push", "-q")
+    env.git("reset", "-q", "--hard", "HEAD~1")
+    env.install({".a": "machine\n"})
+    env.commit({".a": "machine\n"}, message="why this computer changed")
+    env.record()
+    seen = claude(RESOLVE)
+    answers.update(yes_no=[True, True, True], choose=["apply"])
+    assert env.sync() == 0
+    assert env.committed(".a") == env.installed(".a") == "resolved\n"
+    assert (seen / "1/last-sync").read_text() == CONFLICT_BASE
+    brief = (seen / "BRIEF.md").read_text()
+    assert "why the remote changed" in brief
+    assert "why this computer changed" in brief
+
+
+def test_ai_resolves_a_conflict_in_a_file_that_is_not_installed(
+    env,  # noqa: F811
+    answers,  # noqa: F811
+    claude,
+    tmp_path,
+):
+    """Like a README in the dotfiles repo, that was changed on two computers."""
+    files = {CONFIG: with_tool("claude")}
+    env.install(files)
+    env.commit({**files, "README.md": CONFLICT_BASE})
+    remote = tmp_path / "remote.git"
+    env.git("clone", "-q", "--bare", ".", str(remote))
+    env.git("remote", "add", "origin", str(remote))
+    env.git("push", "-q", "-u", "origin", "main")
+    env.commit({"README.md": "repo\n"}, message="why the remote changed")
+    env.git("push", "-q")
+    env.git("reset", "-q", "--hard", "HEAD~1")
+    env.commit({"README.md": "machine\n"}, message="why this computer changed")
+    env.record()
+    seen = claude(RESOLVE.replace(".a", "README.md"))
+    answers.update(yes_no=[True, True, True], choose=["apply"])
+    assert env.sync() == 0
+    assert env.committed("README.md") == "resolved\n"
+    assert env.installed("README.md") is None
+    brief = (seen / "BRIEF.md").read_text()
+    assert "why the remote changed" in brief
+    assert "why this computer changed" in brief
+
+
 def test_discarding_ai_changes_asks_about_the_conflict(env, answers, claude):  # noqa: F811
     conflicted(env)
     claude(RESOLVE)

@@ -363,8 +363,8 @@ class DotfilesRepo:
     def read(self, file: File) -> bytes:
         return self.run("cat-file", "blob", file.oid)
 
-    def history(self) -> dict[str, list[File]]:
-        """Every version of every dotfile in the history of HEAD, newest first."""
+    def history(self, commits: list[str]) -> dict[str, list[File]]:
+        """Every version of every dotfile in the history of the commits, newest first."""
         versions: dict[str, list[File]] = {}
         log = self.run(
             "-c",
@@ -376,7 +376,7 @@ class DotfilesRepo:
             "--no-renames",
             "-z",
             "--format=",
-            "HEAD",
+            *commits,
         )
         fields = log.split(b"\0")
         for info, path in itertools.pairwise(fields):
@@ -456,16 +456,23 @@ class DotfilesRepo:
         commit = self.text(*identity, "commit-tree", tree_oid, "-m", message)
         self.run("update-ref", ref, commit)
 
-    def tree_with_dotfiles(self, managed: set[str], merged: Tree) -> str:
-        """HEAD's tree with the managed dotfiles replaced by the merged ones."""
+    def tree_with_dotfiles(
+        self, managed: set[str], merged: Tree, treeish: str = "HEAD"
+    ) -> str:
+        """The tree with the managed dotfiles replaced by the merged ones."""
         tree = {
             path: file
-            for path, file in self.full_tree("HEAD").items()
+            for path, file in self.full_tree(treeish).items()
             if not (
                 path.startswith(self.prefix) and path[len(self.prefix) :] in managed
             )
         }
         tree.update({self.prefix + path: file for path, file in merged.items()})
+        return self.write_checked_tree(tree)
+
+    def write_checked_tree(self, tree: Tree) -> str:
+        """Write a merged tree, unless a path is a file on one side and a directory on the
+        other."""
         for path in tree:
             for parent in Path(path).parents:
                 if str(parent) in tree:
