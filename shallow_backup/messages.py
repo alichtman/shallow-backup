@@ -69,8 +69,13 @@ class Messages:
 
     # Prompts
     CURRENT_BACKUP_PATH = "Current shallow-backup path:"
-    CONFIRM_MOVE_BACKUP = "Would you like to move this somewhere else?"
-    ENTER_BACKUP_PATH = "Enter relative or absolute path:"
+    ENTER_BACKUP_PATH = "Move it to (leave empty to cancel):"
+    BACK_UP_AFTER_MOVE = (
+        "Only the git repo was moved. Run shallow-backup --backup-all to back up the "
+        "files to the new directory."
+    )
+    CONFLICTING_FLAGS = "{flags} can't be used together."
+    ALL_IS_ONLY_DOTFILES = "shallow-backup only manages the dotfiles in:"
     PUBLIC_REMOTE_WARNING = (
         "WARNING: If you back up to a public remote, make sure no sensitive files "
         "are included by modifying the .gitignore."
@@ -106,7 +111,7 @@ class Messages:
     BACKUP_PATH_IGNORED = (
         "The config has both dotfiles_path and backup_path, so only the dotfiles in "
         "{dotfiles_path} are managed. backup_path ({backup_path}) is ignored.\n"
-        "To choose, run shallow-backup without any flags."
+        "To choose, run shallow-backup without any flags, or use --manage."
     )
     CHOOSE_LOCATION = "Which of your two backup locations should be used?"
     CHOICE_IS_SHARED = (
@@ -123,12 +128,12 @@ class Messages:
         '"everything". Change it with --edit.'
     )
     MANAGE_WITHOUT_DOTFILES_PATH = (
-        'ERROR: manage is "dotfiles" in the config, but dotfiles_path is missing. Set it '
-        "with --dots-repo."
+        "ERROR: Can't manage only the dotfiles, because dotfiles_path is missing in the "
+        "config. Set it with --dots-repo."
     )
     ONLY_DOTFILES_SUPPORTED = (
         "ERROR: shallow-backup only manages the dotfiles in {path}\n"
-        'To back up anything else, run shallow-backup and pick "Change what to manage".'
+        "To back up anything else, switch to a full backup with --manage everything."
     )
     NOT_DELETING_DOTFILES_REPO = (
         "ERROR: Not deleting your dotfiles repo. Delete it yourself if you're sure: "
