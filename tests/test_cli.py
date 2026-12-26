@@ -6,6 +6,7 @@ import pytest
 from click.testing import CliRunner
 
 from shallow_backup import backup
+from shallow_backup.constants import ProjInfo
 
 main = import_module("shallow_backup.__main__")
 
@@ -299,7 +300,8 @@ def test_invalid_config_syntax(sandbox, mocks):
 
 def test_splash_screen(mocks):
     result = CliRunner().invoke(main.cli, ["--backup-dots"])
-    assert "by Aaron Lichtman" in result.output
+    assert f"  v{ProjInfo.VERSION} by Aaron Lichtman" in result.output
+    assert f"  {ProjInfo.URL}\n" in result.output
 
 
 def test_backup_dots_end_to_end(sandbox, answer):

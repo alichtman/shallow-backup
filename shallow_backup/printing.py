@@ -119,7 +119,12 @@ def print_version_info(cli=True):
         github=ProjInfo.AUTHOR_GITHUB,
     )
     if not cli:
-        print(Fore.RED + Style.BRIGHT + f"\t{version}\n" + Style.RESET_ALL)
+        print(
+            Fore.RED
+            + Style.BRIGHT
+            + f"  {version}\n  {ProjInfo.URL}\n"
+            + Style.RESET_ALL
+        )
     else:
         print(version)
 

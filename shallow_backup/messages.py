@@ -120,8 +120,8 @@ class Messages:
     )
     CHOOSE_LOCATION = "Which of your two backup locations should be used?"
     CHOICE_IS_SHARED = (
-        "If your computers share this config, the choice applies to all of them. To "
-        'change it later, pick "Change what to manage" in the menu.'
+        "If your computers share this config, the choice applies to all of them.\n"
+        'To change it later, pick "Change what to manage" in the menu.'
     )
     NOW_MANAGING_EVERYTHING = "shallow-backup now manages a full backup in:"
     SYNC_AFTER_SWITCH = (
