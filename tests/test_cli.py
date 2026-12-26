@@ -324,19 +324,45 @@ def test_backup_dots_end_to_end(sandbox, answer):
         ([], " Back up all"),
     ],
 )
-def test_copy_error_stops_before_commit(
+def test_copy_errors_are_summarized_at_the_end(
     sandbox, mocks, answer, monkeypatch, args, choice
 ):
     """https://github.com/alichtman/shallow-backup/issues/347"""
     monkeypatch.setattr(main, "backup_dotfiles", backup.backup_dotfiles)
     monkeypatch.setattr(main, "backup_all", backup.backup_all)
+    monkeypatch.setattr(backup, "backup_packages", mocks.backup_packages)
+    monkeypatch.setattr(backup, "backup_fonts", mocks.backup_fonts)
+    mocks.git_add_all_commit_push.side_effect = lambda *_, **__: print("COMMITTING")
+    (sandbox.home / ".vimrc").write_text("vim")
     (sandbox.home / ".zshrc").symlink_to(sandbox.home / "gone")
-    sandbox.write_config(dotfiles={".zshrc": {}}, config_mapping={})
+    sandbox.write_config(dotfiles={".vimrc": {}, ".zshrc": {}}, config_mapping={})
     answer(*[choice, " Yes"] if choice else [])
 
     output = run(*args, exit_code=1)
 
-    assert "Nothing was committed" in output
-    assert "PACKAGES" not in output
-    assert "git_add_all_commit_push" not in called(mocks)
-    assert "handle_separate_git_dir_in_dotfiles" not in called(mocks)
+    assert (sandbox.backup / "dotfiles" / ".vimrc").read_text() == "vim"
+    summary = output.partition("COMMITTING")[2]
+    assert "This backup is incomplete" in summary
+    assert " - ~/.zshrc" in summary
+    assert ".vimrc" not in summary
+
+
+@pytest.mark.parametrize(
+    ("error", "exit_code"),
+    [(SystemExit(), 1), (SystemExit(3), 3), (KeyboardInterrupt(), 1)],
+)
+def test_copy_errors_are_summarized_if_the_run_is_cut_short(
+    sandbox, mocks, monkeypatch, error, exit_code
+):
+    monkeypatch.setattr(main, "backup_dotfiles", backup.backup_dotfiles)
+    mocks.git_add_all_commit_push.side_effect = error
+    (sandbox.home / ".zshrc").symlink_to(sandbox.home / "gone")
+    sandbox.write_config(dotfiles={".zshrc": {}}, config_mapping={})
+    assert " - ~/.zshrc" in run("--backup-dots", exit_code=exit_code)
+
+
+def test_no_summary_without_copy_errors(sandbox, mocks, monkeypatch):
+    monkeypatch.setattr(main, "backup_dotfiles", backup.backup_dotfiles)
+    (sandbox.home / ".zshrc").write_text("zsh")
+    sandbox.write_config(dotfiles={".zshrc": {}, ".vimrc": {}}, config_mapping={})
+    assert "incomplete" not in run("--backup-dots")

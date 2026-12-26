@@ -61,7 +61,7 @@ def test_backup_copies_in_parallel(
 
     def copy_after_both_start(src, dst):
         barrier.wait()
-        return real_copy(src, dst)
+        real_copy(src, dst)
 
     names = (".one", ".two")
     for name in names:
@@ -80,7 +80,7 @@ def test_backup_copies_in_parallel(
         assert path.read_text() == name
 
 
-def test_backup_copies_the_rest_before_failing(sandbox, dots, monkeypatch, capsys):
+def test_backup_continues_after_a_folder_fails(sandbox, dots, monkeypatch, capsys):
     def fail(*_, **__):
         raise PermissionError(13, "denied")
 
@@ -89,13 +89,9 @@ def test_backup_copies_the_rest_before_failing(sandbox, dots, monkeypatch, capsy
     sandbox.write_config(dotfiles={".ssh": {}, ".zshenv": {}})
     monkeypatch.setattr("shallow_backup.utils.copytree", fail)
 
-    with pytest.raises(SystemExit) as error:
-        backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
 
-    assert error.value.code == 1
-    output = capsys.readouterr().out
-    assert "Error copying:" in output
-    assert "Nothing was committed" in output
+    assert "Error copying:" in capsys.readouterr().out
     assert (dots / ".zshenv").read_text() == "zsh"
 
 
@@ -249,10 +245,8 @@ def test_broken_symlink_is_an_error(sandbox, dots, capsys):
     (sandbox.home / ".zshrc").symlink_to(sandbox.home / "gone")
     sandbox.write_config(dotfiles={".zshrc": {}})
 
-    with pytest.raises(SystemExit) as error:
-        backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
 
-    assert error.value.code == 1
     output = capsys.readouterr().out
     assert "Error copying:" in output
     assert "Not on this computer" not in output

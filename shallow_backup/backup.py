@@ -1,6 +1,5 @@
 import json
 import os
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shlex import quote
@@ -21,7 +20,6 @@ from .printing import (
     print_path_yellow,
     print_pkg_mgr_backup,
     print_red,
-    print_red_bold,
     print_section_header,
     print_yellow,
     print_yellow_bold,
@@ -91,7 +89,6 @@ def backup_dotfiles(
     """
     Create `dotfiles` dir and makes copies of dotfiles and dotfolders.
     Assumes that dotfiles are stored in the home directory.
-    Exits if anything can't be copied, so that an incomplete backup is never committed.
     :param skip: Boolean flag to skip prompting for overwrite. Used for scripting.
     :param backup_dest_path: Destination path for dotfiles. Like, ~/.local/share/shallow-backup/dotfiles. Used in tests.
     :param home_path: Path where dotfiles will be found. $HOME by default.
@@ -141,22 +138,17 @@ def backup_dotfiles(
         safe_mkdir(os.path.split(dest_path)[0])
 
     # Copying is I/O bound, so threads are enough. list() waits for each batch to
-    # finish, and re-raises any unexpected exception from a worker. Everything is tried
-    # before exiting, to report all of the errors at once.
+    # finish, and re-raises any unexpected exception from a worker.
     with ThreadPoolExecutor() as executor:
         print_blue_bold(Messages.BACKING_UP_DOTFOLDERS)
-        copied = list(
-            executor.map(lambda pair: copy_dir_if_valid(*pair), dotfolder_pairs)
-        )
+        list(executor.map(lambda pair: copy_dir_if_valid(*pair), dotfolder_pairs))
 
         print_blue_bold(Messages.BACKING_UP_DOTFILES)
-        copied += executor.map(
-            lambda pair: copyfile_with_exception_handler(*pair), dotfile_pairs
+        list(
+            executor.map(
+                lambda pair: copyfile_with_exception_handler(*pair), dotfile_pairs
+            )
         )
-
-    if not all(copied):
-        print_red_bold(Messages.DOTFILES_BACKUP_FAILED)
-        sys.exit(1)
 
 
 def backup_configs(

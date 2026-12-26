@@ -392,7 +392,7 @@ You only need one of these keys:
 - `~/.zshenv`
 - `~/.zshrc`
 
-Any that don't exist on your computer are skipped. If one exists but can't be copied, the backup stops with an error and nothing is committed. New defaults aren't added to a config you already have.
+Any that don't exist on your computer are skipped. If one exists but can't be copied, everything else is still backed up, and the run ends with an error that lists what's missing. New defaults aren't added to a config you already have.
 
 If a folder in the list is a git repo itself, its files are backed up, but not its history.
 

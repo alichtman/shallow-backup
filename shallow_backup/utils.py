@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess as sp
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from re import fullmatch
 from shlex import split
@@ -215,19 +216,42 @@ def get_abs_path_subfiles(directory: str) -> list:
     return file_paths
 
 
-def print_copy_error(src: str, error) -> None:
+# Paths that couldn't be copied during this run
+copy_errors: list[str] = []
+
+
+@contextmanager
+def copy_error_summary():
+    """
+    List everything that couldn't be copied when the run ends, however it ends, because the
+    errors printed while copying are easy to miss. The exit code is never 0 if there are any.
+    """
+    copy_errors.clear()
+    try:
+        yield
+    except SystemExit as e:
+        if copy_errors:
+            sys.exit(e.code or 1)
+        raise
+    finally:
+        if copy_errors:
+            print_red_bold(Messages.BACKUP_INCOMPLETE.format(count=len(copy_errors)))
+            for path in sorted(copy_errors):
+                print_red(f" - {contract_home(path)}")
+            print_red_bold(Messages.BACKUP_INCOMPLETE_FIX)
+
+
+def report_copy_error(src: str, error) -> None:
+    copy_errors.append(str(src))
     print_path_red(Messages.COPY_ERROR, src)
     print_red(Messages.COPY_ERROR_REASON.format(error=error))
 
 
-def copyfile_with_exception_handler(src, dst) -> bool:
-    """Copy a file. Reports an error and returns False if that fails."""
+def copyfile_with_exception_handler(src, dst):
     try:
         copyfile(src, dst)
     except OSError as e:
-        print_copy_error(src, e)
-        return False
-    return True
+        report_copy_error(src, e)
 
 
 def is_excluded_dir(path) -> bool:
@@ -235,16 +259,15 @@ def is_excluded_dir(path) -> bool:
     return Path(path).name in {".Trash", ".npm", ".cache", ".rvm"}
 
 
-def copy_dir_if_valid(source_dir, backup_path) -> bool:
+def copy_dir_if_valid(source_dir, backup_path):
     """
     Copy dir from source_dir to backup_path, unless source_dir is an excluded directory.
     If source_dir is a git repo, its .git isn't copied: git would only commit a reference to
     the repo, without any of the files. Sockets and pipes, like the ones ssh creates in
     ~/.ssh, have no contents to copy, so they're skipped too.
-    Reports every file that can't be copied, and returns False if there are any.
     """
     if is_excluded_dir(source_dir):
-        return True
+        return
 
     def ignore(folder, names):
         paths = [Path(folder, name) for name in names]
@@ -266,12 +289,9 @@ def copy_dir_if_valid(source_dir, backup_path) -> bool:
     except CopytreeError as e:
         # copytree() copies everything it can, then raises all of the errors at once
         for src, _, error in e.args[0]:
-            print_copy_error(src, error)
-        return False
+            report_copy_error(src, error)
     except OSError as e:
-        print_copy_error(source_dir, e)
-        return False
-    return True
+        report_copy_error(source_dir, e)
 
 
 def home_prefix(path):

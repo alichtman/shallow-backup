@@ -259,11 +259,12 @@ class Messages:
     DOTFOLDERS_LIST = "\nDotfolders:"
     BACKING_UP_DOTFOLDERS = "Backing up dotfolders..."
     BACKING_UP_DOTFILES = "Backing up dotfiles..."
-    DOTFILES_BACKUP_FAILED = (
-        "\nERROR: Some dotfiles couldn't be copied, so the backup was stopped. "
-        "Nothing was committed.\n"
-        "Fix the files above, or remove them from your config with "
-        "$ shallow-backup --edit"
+    BACKUP_INCOMPLETE = (
+        "\nERROR: This backup is incomplete. These couldn't be copied ({count}):"
+    )
+    BACKUP_INCOMPLETE_FIX = (
+        "Fix these, or remove them from your config with "
+        "$ shallow-backup --edit, then back up again."
     )
     CONFIGS_HEADER = "CONFIGS"
     BACKING_UP_CONFIGS = "Backing up configs..."
