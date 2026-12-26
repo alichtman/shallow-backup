@@ -67,9 +67,16 @@ def guess_base(repo: DotfilesRepo, machine: File, versions: list[File]) -> File 
 
 
 def merge_text(
-    repo: DotfilesRepo, base: File | None, ours: File, theirs: File
+    repo: DotfilesRepo,
+    base: File | None,
+    ours: File,
+    theirs: File,
+    prefer: str | None = None,
 ) -> tuple[bytes | None, bool]:
-    """Returns (merged contents, whether it merged cleanly). Contents are None for binaries."""
+    """
+    Returns (merged contents, whether it merged cleanly). Contents are None for binaries.
+    :param prefer: "ours" or "theirs", to use that side's lines where they conflict.
+    """
     contents = [repo.read(ours), repo.read(base) if base else b"", repo.read(theirs)]
     if any(b"\0" in content for content in contents):
         return None, False
@@ -78,8 +85,10 @@ def merge_text(
         for name, content in zip(("ours", "base", "theirs"), contents):
             names.append(os.path.join(tmp, name))
             Path(names[-1]).write_bytes(content)
-        labels = ["-L", "repo", "-L", "last sync", "-L", "this machine"]
-        result = repo.process("merge-file", "-p", *labels, *names)
+        options = ["-L", "repo", "-L", "last sync", "-L", "this machine"]
+        if prefer:
+            options.append(f"--{prefer}")
+        result = repo.process("merge-file", "-p", *options, *names)
     if result.returncode > 127:
         return None, False
     return result.stdout, result.returncode == 0

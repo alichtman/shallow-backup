@@ -57,6 +57,7 @@ shallow_backup/
 │   ├── plan.py        # make_plan(): what a sync would do
 │   ├── prompts.py     # Shows the plan, asks the user to choose and resolve conflicts
 │   ├── ai_review.py   # Lets the tools in ai.py review the plan
+│   ├── diverged.py    # Merges the remote's commits with this computer's, if both have new ones
 │   ├── apply.py       # Commits the result and installs it
 │   └── record.py      # The last synced version of each file
 ├── ai.py              # Optional AI review for --sync-dots (claude, codex, muse)

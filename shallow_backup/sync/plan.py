@@ -21,6 +21,8 @@ class Plan:
     # backup conditions.
     installed: Tree
     no_install: set[str] = field(default_factory=set)
+    # Files whose changes on this machine are ignored, because of a backup condition.
+    no_backup: set[str] = field(default_factory=set)
     # Files that this sync doesn't look at, so their changes aren't merged.
     left_alone: set[str] = field(default_factory=set)
     # The merged shallow-backup config.
@@ -65,13 +67,30 @@ class Plan:
         ]
 
 
+@dataclass
+class RepoVersion:
+    """What to sync this machine's dotfiles with."""
+
+    treeish: str = "HEAD"
+    # The commits that treeish comes from
+    commits: list[str] = field(default_factory=lambda: ["HEAD"])
+    # Set if the remote's commits still have to be merged. treeish is a tree with the changes
+    # of both sides then, and isn't in any branch yet.
+    merge_commit: str | None = None
+    # Dotfiles that changed on both sides. treeish has the remote's version, and this is the
+    # one from before both changes. Merging it with the installed one includes the changes
+    # in this computer's commits.
+    bases: dict[str, File | None] = field(default_factory=dict)
+
+
 class LastSynced:
     """The version of each file that this machine and the repo last had in common."""
 
-    def __init__(self, repo: DotfilesRepo, head: Tree):
+    def __init__(self, repo: DotfilesRepo, head: Tree, version: RepoVersion):
         self.repo = repo
         self.head = head
-        self.tree = repo.synced_tree()
+        self.tree: dict[str, File | None] = {**repo.synced_tree(), **version.bases}
+        self.commits = version.commits
         self.history: dict[str, list[File]] = {}
 
     def find(self, path: str, machine: File | None) -> tuple[File | None, bool]:
@@ -82,7 +101,7 @@ class LastSynced:
         if machine is None or machine == self.head.get(path):
             return self.head.get(path) if machine else None, False
         if not self.history:
-            self.history = self.repo.history()
+            self.history = self.repo.history(self.commits)
         base = guess_base(self.repo, machine, self.history.get(path, []))
         return base, base is not None
 
@@ -180,6 +199,7 @@ def make_plan(
     config: dict,
     config_path: str,
     may_run: Callable[[str, str], bool] = lambda entry, command: False,
+    version: RepoVersion | None = None,
 ) -> Plan:
     """
     Work out what a sync would do, without changing the repo's files or this machine's.
@@ -187,9 +207,11 @@ def make_plan(
     :param config_path: Repo path of the shallow-backup config.
     :param may_run: Whether to run the command of a condition that isn't in this machine's
                     config yet. Called with the config entry and the command.
+    :param version: The repo's version of the dotfiles. HEAD by default.
     """
-    head = repo.dotfiles_tree("HEAD")
-    synced = LastSynced(repo, head)
+    version = version or RepoVersion()
+    head = repo.dotfiles_tree(version.treeish)
+    synced = LastSynced(repo, head, version)
 
     # The config decides which files to sync, and it's a synced file itself. An outdated
     # config on this machine must not hide files that were added to the repo's config, so
@@ -240,7 +262,9 @@ def make_plan(
         if guessed:
             plan.guessed.append(path)
         # Never take changes from this machine if it shouldn't be backed up.
-        theirs = base if matches(path, entries.no_backup) else here
+        if matches(path, entries.no_backup):
+            plan.no_backup.add(path)
+        theirs = base if path in plan.no_backup else here
         item = merge_file(repo, path, base, ours, theirs)
         if item.repo or item.machine or path in plan.installed and base:
             plan.items.append(item)
