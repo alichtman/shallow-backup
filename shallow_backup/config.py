@@ -14,7 +14,7 @@ from .printing import (
     print_path_red,
     print_red_bold,
 )
-from .utils import safe_mkdir, strip_home
+from .utils import contract_home, safe_mkdir, strip_home
 
 
 class ConfigKeys:
@@ -128,13 +128,18 @@ def get_default_config() -> dict:
             },
             ".bashrc": {},
             ".config/git": {},
-            ".config/nvim/init.vim": {},
+            ".config/nvim": {},
             ".config/tmux": {},
             ".config/zsh": {},
+            ".gitconfig": {},
             ".profile": {},
             ".pypirc": {},
             ".ssh": {},
+            ".tmux.conf": {},
+            ".vimrc": {},
+            ".zprofile": {},
             ".zshenv": {},
+            ".zshrc": {},
             f"{strip_home(get_config_path())}": {},
         },
         ConfigKeys.ROOT_GITIGNORE: ["dotfiles/.ssh", "dotfiles/.pypirc", ".DS_Store"],
@@ -202,7 +207,7 @@ def add_dot_path_to_config(backup_config: dict, file_path: str) -> dict:
         return backup_config
     else:
         stripped_home_path = strip_home(abs_path)
-        print_path_blue(Messages.ADDED_PATH, stripped_home_path)
+        print_path_blue(Messages.ADDED_PATH, contract_home(abs_path))
         backup_config[ConfigKeys.DOTFILES].setdefault(stripped_home_path, {})
     return backup_config
 

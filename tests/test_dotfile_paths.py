@@ -226,3 +226,44 @@ def test_all_functions_call_every_section(monkeypatch):
         ("reinstall_fonts", "f", True),
         ("reinstall_configs", "c", True),
     ]
+
+
+def test_missing_dotfiles_are_skipped_quietly(sandbox, dots, capsys):
+    (sandbox.home / ".zshrc").write_text("zsh")
+    sandbox.write_config(dotfiles={".zshrc": {}, ".vimrc": {}, "/no/such/file": {}})
+
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+
+    output = capsys.readouterr().out
+    assert "Error copying:" not in output
+    assert "Not on this computer, skipped:" in output
+    assert "~/.vimrc, /no/such/file" in output
+    assert [path.name for path in dots.iterdir()] == [".zshrc"]
+
+
+def test_broken_symlink_is_an_error(sandbox, dots, capsys):
+    (sandbox.home / ".zshrc").symlink_to(sandbox.home / "gone")
+    sandbox.write_config(dotfiles={".zshrc": {}})
+
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+
+    output = capsys.readouterr().out
+    assert "Error copying:" in output
+    assert "Not on this computer" not in output
+
+
+def test_backup_of_a_folder_that_is_a_git_repo(sandbox, dots):
+    """git would only commit a reference to the folder's own repo, not its files."""
+    nvim = sandbox.home / ".config" / "nvim"
+    for repo in (nvim, nvim / "plugin"):
+        (repo / ".git").mkdir(parents=True)
+        (repo / ".git" / "HEAD").write_text("ref: refs/heads/main")
+        (repo / "init.lua").write_text("nvim")
+    sandbox.write_config(dotfiles={".config/nvim": {}})
+
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+
+    backup = dots / ".config" / "nvim"
+    assert (backup / "init.lua").read_text() == "nvim"
+    assert not (backup / ".git").exists()
+    assert (backup / "plugin" / ".git").is_dir()
