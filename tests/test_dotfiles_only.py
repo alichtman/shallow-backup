@@ -1026,8 +1026,7 @@ def test_menus_can_change_what_to_manage(sandbox, dots, both, answer):
     run()
     assert sandbox.read_config()["manage"] == "everything"
 
-    # Don't set a remote
-    answer(" No", f" {MENU}", both.dotfiles)
+    answer(f" {MENU}", both.dotfiles)
     assert "--sync-dots before the next backup" in run()
     config = sandbox.read_config()
     assert config["manage"] == "dotfiles"
@@ -1035,7 +1034,7 @@ def test_menus_can_change_what_to_manage(sandbox, dots, both, answer):
 
 
 def test_full_backup_can_change_to_a_new_dotfiles_repo(sandbox, first_run, answer):
-    answer(EVERYTHING, " No", f" {MENU}", ONLY_DOTFILES, inputs=["~/dots"])
+    answer(EVERYTHING, f" {MENU}", ONLY_DOTFILES, inputs=["~/dots"])
     run()
     config = sandbox.read_config()
     assert (config["manage"], config["dotfiles_path"]) == ("dotfiles", "~/dots")
@@ -1119,10 +1118,16 @@ def test_backup_path_switches_to_a_full_backup(sandbox, dots, both, answer):
     assert config["dotfiles_path"] == "~/dotfiles"
 
 
-def test_backup_all_says_that_it_is_only_dotfiles(sandbox, dots):
-    run("--dots-repo", str(dots))
-    assert "only manages the dotfiles in" in run("--backup-all", "--dry-run")
-    assert "only manages the dotfiles in" not in run("--backup-dots", "--dry-run")
+def test_every_run_says_what_is_managed(sandbox, dots, both, answer):
+    just_dotfiles = "Managing just your dotfiles, in: \x1b[22m~/dotfiles"
+    full_backup = f"Managing a full backup, in: \x1b[22m{sandbox.backup}"
+    set_manage(sandbox, "dotfiles")
+    answer(" Edit config", " Edit config")
+    for args in (["--dry-run"], ["--backup-all", "--dry-run"]):
+        assert just_dotfiles in run(*args)
+    set_manage(sandbox, "everything")
+    for args in (["--dry-run"], ["--backup-all", "--dry-run"]):
+        assert full_backup in run(*args)
 
 
 def test_backup_all_commits_a_separate_dotfiles_repo(sandbox, dots, both, answer):
@@ -1131,3 +1136,29 @@ def test_backup_all_commits_a_separate_dotfiles_repo(sandbox, dots, both, answer
     git(sandbox.root, "clone", "-q", str(dots), str(clone))
     answer(" No", " No", " No")  # Remote, commit the nested repo, commit the backup
     assert "Checking for separate git repo" in run("--backup-all")
+
+
+def test_full_menu_can_sync(sandbox, dots, both, answer, monkeypatch):
+    set_manage(sandbox, "everything")
+    clone = sandbox.backup / "dotfiles"
+    git(sandbox.root, "clone", "-q", str(dots), str(clone))
+    synced = []
+
+    def sync(path, **options):
+        # Sync needs a clean repo, so nothing can be set up before it
+        assert not git(clone, "status", "--porcelain")
+        synced.append((path, options))
+        return 0
+
+    monkeypatch.setattr(main, "sync_dotfiles", sync)
+    answer(" Sync dotfiles")
+    run("--no-ai")
+    assert synced == [(str(clone), {"dry_run": False, "ai_tool": False})]
+    assert not (sandbox.backup / ".git").exists()
+
+
+def test_full_menu_only_sets_up_a_repo_if_it_is_needed(sandbox, both, answer):
+    set_manage(sandbox, "everything")
+    answer(f" {MENU}", " Cancel")  # No question about a remote
+    run()
+    assert not (sandbox.backup / ".git").exists()

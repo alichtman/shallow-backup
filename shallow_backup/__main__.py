@@ -735,13 +735,21 @@ def cli(
             )
 
     if only_dotfiles_path:
+        print_path_blue(
+            Messages.MODE_DOTFILES,
+            contract_home(expand_to_abs_path(only_dotfiles_path)),
+        )
+    else:
+        print_path_blue(
+            Messages.MODE_EVERYTHING, contract_home(get_backup_path(backup_config))
+        )
+
+    if only_dotfiles_path:
         if not set(sections) <= {"dotfiles", "all"}:
             print_red_bold(
                 Messages.ONLY_DOTFILES_SUPPORTED.format(path=only_dotfiles_path)
             )
             sys.exit(1)
-        if sections == ["all"]:
-            print_path_yellow(Messages.ALL_IS_ONLY_DOTFILES, only_dotfiles_path)
         if restore_dots_from_repo:
             action = "restore"
         elif auto_backup:
@@ -765,9 +773,15 @@ def cli(
     if auto_backup:
         sys.exit(run_auto_backup(get_backup_path(backup_config), dry_run, verbose))
 
-    # Create backup directory and do git setup
     backup_home_path = get_backup_path(backup_config)
-    if sync_dots:
+    # No command line options, so show the menu. Before setting up the repo, because not every
+    # choice needs one.
+    menu_choice = not (action or sync_dots or backup_path)
+    if menu_choice:
+        action, _, target = main_menu_prompt().rpartition(" ")
+        sections = [target]
+
+    if sync_dots or action == "sync":
         # Before anything below regenerates .gitignore: sync needs a clean repo.
         sys.exit(
             sync_dotfiles(
@@ -776,21 +790,20 @@ def cli(
                 ai_tool=False if no_ai else ai_tool,
             )
         )
-    if dry_run:
-        repo = find_backup_repo(backup_home_path, remote)
-    else:
-        repo = set_up_backup_repo(backup_home_path, remote)
 
-    if action:
-        run_from_flag(action, sections, backup_home_path, repo, dry_run, verbose)
-    elif backup_path:
-        sys.exit()  # Only asked to set the path
-    # No command line options, show action menu and process selected option.
-    else:
-        print_path_blue(Messages.CURRENT_BACKUP_PATH, backup_home_path)
-        action, _, target = main_menu_prompt().rpartition(" ")
-        sections = [target]
+    # Create backup directory and do git setup
+    repo = None
+    if action in ("back up", "reinstall") or backup_path or remote:
+        if dry_run:
+            repo = find_backup_repo(backup_home_path, remote)
+        else:
+            repo = set_up_backup_repo(backup_home_path, remote)
+
+    if menu_choice:
         run_from_menu(action, target, backup_home_path, repo, dry_run, verbose)
+    elif action:
+        run_from_flag(action, sections, backup_home_path, repo, dry_run, verbose)
+    # Otherwise, --backup-path was only used to set the path
 
     synced_dotfiles = action in ("back up", "reinstall") and (
         "all" in sections or "dotfiles" in sections
