@@ -668,17 +668,33 @@ def last_synced_config(dotfiles_path: str) -> dict:
         return {}
 
 
+def record_repo_config(dotfiles_path: str) -> None:
+    """
+    Remember the repo's config as the last synced one. Call this after merging it into this
+    machine's, which is still different. If it has changes that aren't committed, there's no
+    version to remember. An older one would be wrong, so remove it.
+    """
+    path = config_repo_path()
+    try:
+        repo = DotfilesRepo(dotfiles_path)
+        synced = repo.synced_tree()
+        synced.pop(path, None)
+        committed = repo.dotfiles_tree("HEAD").get(path)
+        [oid] = repo.store_files([os.path.join(dotfiles_path, path)])
+        if committed and committed.oid == oid:
+            synced[path] = committed
+        record_sync(repo, synced)
+    except (SyncError, OSError) as err:
+        print_yellow_bold(Messages.SYNC_NOT_RECORDED.format(error=err))
+
+
 def record_matching_files(
-    dotfiles_path: str,
-    home: str = os.path.expanduser("~"),
-    merged: tuple[str, ...] = (),
+    dotfiles_path: str, home: str = os.path.expanduser("~")
 ) -> None:
     """
     Remember every installed file that is identical to the repo's. Call this after a backup
     or reinstall, so that the next --sync-dots knows where this machine left off. Files that
     differ keep their previous record.
-    :param merged: Files that differ, but have the repo's version merged into them. The file in
-                   the repo's folder is recorded, even if it isn't committed.
     """
     try:
         repo = DotfilesRepo(dotfiles_path)
@@ -687,8 +703,6 @@ def record_matching_files(
         here = read_machine(repo, entries, home, set(head), []).files
         synced = repo.synced_tree()
         synced.update({p: f for p, f in here.items() if head.get(p) == f})
-        oids = repo.store_files([os.path.join(dotfiles_path, path) for path in merged])
-        synced.update({p: File("100644", oid) for p, oid in zip(merged, oids)})
         record_sync(repo, synced)
     except (SyncError, OSError) as err:
         print_yellow_bold(Messages.SYNC_NOT_RECORDED.format(error=err))

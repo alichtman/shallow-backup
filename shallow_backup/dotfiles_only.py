@@ -55,6 +55,7 @@ from .sync import (
     installed_path,
     last_synced_config,
     record_matching_files,
+    record_repo_config,
     sync_dotfiles,
     to_repo_path,
 )
@@ -205,9 +206,7 @@ def use_repo_config(dotfiles_path: str, dry_run: bool) -> None:
     print_path_blue(Messages.USING_REPO_CONFIG, repo_config_path)
     # An older record would make merge_repo_config() drop what was kept above, if it has been
     # in the repo's config before.
-    record_matching_files(
-        dotfiles_path, os.path.expanduser("~"), merged=(config_repo_path(),)
-    )
+    record_repo_config(dotfiles_path)
     save_repo_config(repo_config_path, repo_config)
 
 
@@ -485,9 +484,9 @@ def reinstall(dotfiles_path: str, dry_run: bool, verbose: bool) -> None:
     if dry_run:
         return
     merged = has_config and merge_repo_config(dotfiles_path)
-    record_matching_files(
-        dotfiles_path, home, merged=(config_repo_path(),) if merged else ()
-    )
+    record_matching_files(dotfiles_path, home)
+    if merged:
+        record_repo_config(dotfiles_path)
 
 
 def offer_sync(dotfiles_path: str) -> bool:

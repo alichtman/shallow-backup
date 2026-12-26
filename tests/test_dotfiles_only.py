@@ -686,6 +686,40 @@ def test_restore_keeps_what_was_in_the_repo_before(
     assert ".app/token" in sandbox.read_config()["dotfiles-gitignore"]
 
 
+def test_restore_does_not_copy_other_files_into_the_repo(sandbox, new_machine, answer):
+    """The default config has .ssh in it."""
+    (sandbox.home / ".ssh").mkdir()
+    (sandbox.home / ".ssh" / "id").write_text("private key")
+    answer()
+    run("--restore-dots-from-repo", new_machine)
+    repo = sandbox.home / DEFAULT
+    oid = git(repo, "hash-object", str(sandbox.home / ".ssh" / "id")).strip()
+    assert oid not in git(
+        repo, "cat-file", "--batch-check", "--batch-all-objects", "--unordered"
+    )
+
+
+@pytest.mark.parametrize("command", ["--reinstall-dots", "--restore-dots-from-repo"])
+def test_discarding_changes_in_the_repo_keeps_the_dotfiles_here(
+    sandbox, new_machine, answer, command
+):
+    repo = sandbox.root / "remote"
+    in_repo = repo / f":{str(sandbox.config_path)[1:]}"
+    (sandbox.home / ".mine").write_text("mine")
+    config = json.loads(in_repo.read_text())
+    config["dotfiles"][".mine"] = {}
+    config["dotfiles-gitignore"].append(".app/token")
+    in_repo.write_text(json.dumps(config))  # Not committed
+    sandbox.config_path.write_text(in_repo.read_text())
+    answer()
+    run("--restore-dots-from-repo", str(repo))
+    git(repo, "stash")
+    answer(" No")
+    run(*([command, str(repo)] if "restore" in command else [command]))
+    assert ".mine" in sandbox.read_config()["dotfiles"]
+    assert ".app/token" in sandbox.read_config()["dotfiles-gitignore"]
+
+
 def test_restore_again_removes_what_was_removed_from_the_repo(
     sandbox, machine_with_config, repo_config, answer
 ):
