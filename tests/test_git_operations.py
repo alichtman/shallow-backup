@@ -1,9 +1,12 @@
+from hashlib import sha256
 from unittest.mock import patch
 
 import git
 import pytest
 
 from shallow_backup.git_wrapper import (
+    HOOK_CONFIG,
+    OLD_HOOK_CONFIGS,
     color_diff,
     create_gitignore,
     git_add_all_commit_push,
@@ -243,3 +246,43 @@ def test_move_git_repo_refuses_to_overwrite(sandbox, repo, existing):
 def test_move_git_repo_without_a_repo(sandbox):
     move_git_repo(str(sandbox.home), str(sandbox.backup))
     assert list(sandbox.backup.iterdir()) == []
+
+
+OLD_HOOK_CONFIG = """repos:
+  - repo: local
+    hooks:
+      - id: trufflehog
+        name: TruffleHog
+        description: Detect secrets in your data.
+        entry: bash -c 'trufflehog git file://. --since-commit HEAD --fail --only-verified --no-update'
+        language: system
+        stages: ["pre-commit", "pre-push"]
+"""
+
+
+@pytest.mark.parametrize("ask", [True, False])
+def test_old_hook_is_updated_without_asking(sandbox, repo, answer, ask):
+    config = sandbox.backup / ".pre-commit-config.yaml"
+    config.write_text(OLD_HOOK_CONFIG)
+    answer()
+    install_trufflehog_git_hook(repo, ask=ask)
+    assert config.read_text() == HOOK_CONFIG
+
+
+def test_hook_that_the_user_changed_is_not_updated_without_asking(
+    sandbox, repo, answer
+):
+    config = sandbox.backup / ".pre-commit-config.yaml"
+    changed = OLD_HOOK_CONFIG + "  - repo: mine\n"
+    config.write_text(changed)
+    answer()
+    install_trufflehog_git_hook(repo, ask=False)
+    assert config.read_text() == changed
+    answer(NO)
+    install_trufflehog_git_hook(repo)
+    assert config.read_text() == changed
+
+
+def test_current_hook_is_not_an_old_one():
+    """It would be rewritten every time."""
+    assert sha256(HOOK_CONFIG.strip().encode()).hexdigest() not in OLD_HOOK_CONFIGS
