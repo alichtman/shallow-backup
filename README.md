@@ -1,7 +1,7 @@
 # shallow-backup
 
 [![Downloads](http://pepy.tech/badge/shallow-backup)](https://pepy.tech/projects/shallow-backup)
-[![Build Status](https://travis-ci.com/alichtman/shallow-backup.svg?branch=master)](https://travis-ci.com/alichtman/shallow-backup)
+[![CI](https://github.com/alichtman/shallow-backup/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alichtman/shallow-backup/actions/workflows/ci.yml?query=branch%3Amain)
 [![Codacy Badge](https://api.codacy.com/project/badge/Grade/1719da4d7df5455d8dbb4340c428f851)](https://www.codacy.com/app/alichtman/shallow-backup?utm_source=github.com&utm_medium=referral&utm_content=alichtman/shallow-backup&utm_campaign=Badge_Grade)
 
 <!-- [![Coverage Status](https://coveralls.io/repos/github/alichtman/shallow-backup/badge.svg?branch=master)](https://coveralls.io/github/alichtman/shallow-backup?branch=master) -->
@@ -97,7 +97,7 @@ If you are missing the dependencies, you will be guided to install them.
 Usage: shallow-backup [OPTIONS]
 
   Easily back up installed packages, dotfiles, and more.
-  You can edit which files are backed up in ~/.shallow-backup.
+  Use --edit to change which files are backed up.
 
   Written by Aaron Lichtman (@alichtman).
 
@@ -179,9 +179,11 @@ If your dotfiles are in a separate repo, `--sync-dots` doesn't commit the update
 
 #### Reinstall dotfiles from a backup
 
-To reinstall your dotfiles, clone your dotfiles repo and make sure your shallow-backup config path can be found at either `~/.config/shallow-backup.conf` or `$XDG_CONFIG_HOME/.shallow_backup.conf`. Set the `backup-path` key in the config to the path of your cloned dotfiles. Then run `$ shallow-backup --reinstall-dots`.
+1. Clone the backup repo to `~/shallow-backup`. If your dotfiles have [their own repo](#maintain-a-separate-repo-for-your-dotfiles), you can clone just that one, to `~/shallow-backup/dotfiles`.
+2. Copy your config from `dotfiles/.config/shallow-backup.json` in the backup to `~/.config/shallow-backup.json`, or to `$XDG_CONFIG_HOME` if you set it. Check that `backup_path` in it is the directory you cloned to, not the `dotfiles` folder inside it.
+3. Run `$ shallow-backup --reinstall-dots`.
 
-When reinstalling your dotfiles, the top level `.git/`, `.gitignore`, `img/` and `README.md` files and directories are ignored.
+Only the paths in your config are installed, so files like the repo's `README.md` and `.gitignore` are ignored.
 
 ### `zsh` Completions
 
@@ -234,7 +236,6 @@ By default, `shallow-backup` backs these up.
    - `npm`
    - `macports`
    - `VSCode` Extensions
-   - `Sublime Text 2/3` Packages
    - System Applications
 
 4. User installed `fonts`.
@@ -265,56 +266,29 @@ And also more complicated things like only backing up certain files if an enviro
 "backup_condition": "[[ -n \"$ENV_VAR\" ]]"
 ```
 
-Here's an example config based on my [dotfiles](https://www.github.com/alichtman/dotfiles):
+Here's a short example config. This one only backs up and installs `kitty`'s config on macOS:
 
 ```json
 {
 	"backup_path": "~/shallow-backup",
 	"lowest_supported_version": "5.0.0a",
 	"dotfiles": {
-		".config/agignore": {
-			"backup_condition": "uname -a | grep Darwin",
-			"reinstall_condition": "uname -a | grep Darwin"
+		".config/kitty": {
+			"backup_condition": "uname | grep Darwin",
+			"reinstall_condition": "uname | grep Darwin"
 		},
-		".config/git/gitignore_global": { },
-		".config/jrnl/jrnl.yaml": { },
-		".config/kitty": { },
-		".config/nvim": { },
-		".config/pycodestyle": { },
-		...
-		".zshenv": { }
+		".config/nvim": {},
+		"/etc/zshenv": {}
 	},
-	"root-gitignore": [
-		".DS_Store",
-		"dotfiles/.config/nvim/.netrwhist",
-		"dotfiles/.config/nvim/spell/en.utf-8.add",
-		"dotfiles/.config/ranger/plugins/ranger_devicons",
-		"dotfiles/.config/zsh/.zcompdump*",
-		"dotfiles/.pypirc",
-		"dotfiles/.ssh"
-	],
-	"dotfiles-gitignore": [
-		".DS_Store",
-		".config/nvim/.netrwhist",
-		".config/nvim/spell/en.utf-8.add*",
-		".config/ranger/plugins/*",
-		".config/zsh/.zcompdump*",
-		".config/zsh/.zinit",
-		".config/tmux/plugins",
-		".config/tmux/resurrect",
-		".pypirc",
-		".ssh/*"
-	],
+	"root-gitignore": [".DS_Store", "dotfiles/.ssh", "dotfiles/.pypirc"],
+	"dotfiles-gitignore": [".DS_Store", ".ssh", ".pypirc"],
 	"config_mapping": {
-		"/Users/alichtman/Library/Application Support/Sublime Text 2": "sublime2",
-		"/Users/alichtman/Library/Application Support/Sublime Text 3": "sublime3",
-		"/Users/alichtman/Library/Application Support/Code/User/settings.json": "vscode/settings",
-		"/Users/alichtman/Library/Application Support/Code/User/Snippets": "vscode/Snippets",
-		"/Users/alichtman/Library/Application Support/Code/User/keybindings.json": "vscode/keybindings",
-		"/Users/alichtman/Library/Preferences/com.apple.Terminal.plist": "terminal_plist"
+		"/Users/me/Library/Preferences/com.apple.Terminal.plist": "terminal_plist"
 	}
 }
 ```
+
+For a full config, see the one in [my dotfiles](https://github.com/alichtman/dotfiles/blob/main/.config/shallow-backup.json).
 
 ### Git Integration
 
@@ -322,7 +296,7 @@ Here's an example config based on my [dotfiles](https://www.github.com/alichtman
 
 #### A Word of Caution
 
-This backup tool is git-integrated, meaning that you can easily store your backups remotely (on GitHub, for example.) Dotfiles and configuration files may contain sensitive information like API keys and ssh keys, and you don't want to make those public. To make sure no sensitive files are uploaded accidentally, `shallow-backup` creates a `.gitignore` file if it can't find one in the directory. It excludes `.ssh/` and `.pypirc` by default. It's safe to remove these restrictions if you're pushing to a remote private repository, or you're only backing up locally. To do this, you should clear the `.gitignore` file without deleting it.
+This backup tool is git-integrated, meaning that you can easily store your backups remotely (on GitHub, for example.) Dotfiles and configuration files may contain sensitive information like API keys and ssh keys, and you don't want to make those public. To make sure no sensitive files are uploaded accidentally, `shallow-backup` writes a `.gitignore` file that excludes `.ssh/` and `.pypirc` by default. To commit them anyway, for example if you only back up locally, remove them from [`root-gitignore` and `dotfiles-gitignore` in the config](#gitignore). Don't edit the `.gitignore` file itself, because each backup writes it again from the config.
 
 _If you choose to back up to a public repository, look at every file you're backing up to make sure you want it to be public._
 
@@ -338,50 +312,37 @@ As of `v4.0`, any `.gitignore` changes should be made in the `shallow-backup` co
 ---
 
 ```shell
-shallow_backup/
+shallow-backup/
 ├── configs
-│   ├── plist
-│   │   └── com.apple.Terminal.plist
-│   ├── sublime_2
-│   │   └── ...
-│   └── sublime_3
-│       └── ...
+│   ├── sublime2/
+│   ├── sublime3/
+│   ├── terminal_plist
+│   └── vscode/
 ├── dotfiles
 │   ├── .bash_profile
 │   ├── .bashrc
-│   ├── .gitconfig
+│   ├── .config
+│   │   ├── git/
+│   │   ├── shallow-backup.json
+│   │   └── ...
 │   ├── .pypirc
-│   ├── ...
-│   ├── shallow-backup.json
-│   ├── .ssh/
-│   │   └── known_hosts
-│   ├── .vim/
-│   └── .zshrc
+│   ├── .ssh/
+│   └── ...
 ├── fonts
-│   ├── AllerDisplay.ttf
-│   ├── Aller_Bd.ttf
-│   ├── ...
-│   ├── Ubuntu Mono derivative Powerline Italic.ttf
-│   └── Ubuntu Mono derivative Powerline.ttf
+│   ├── AllerDisplay.ttf
+│   ├── Aller_Bd.ttf
+│   └── ...
 └── packages
-    ├── brew-cask_list.txt
     ├── brew_list.txt
     ├── cargo_list.txt
     ├── gem_list.txt
-    ├── installed_apps_list.txt
-    ├── npm_list.txt
     ├── macports_list.txt
+    ├── npm_list.txt
+    ├── pip3_list.txt
     ├── pip_list.txt
-    └── sublime3_list.txt
+    ├── system_apps_list.txt
+    └── vscode_list.txt
 ```
-
-### Reinstalling Dotfiles
-
----
-
-To reinstall your dotfiles, clone your dotfiles repo and make sure your shallow-backup config path can be found at either `~/.config/shallow-backup.json` or `$XDG_CONFIG_HOME/.shallow_backup.json`. Set the `backup-path` key in the config to the path of your cloned dotfiles. Then run `$ shallow-backup -reinstall-dots`.
-
-When reinstalling your dotfiles, the top level `.git/`, `.gitignore`, `img/` and `README.md` files and directories are ignored.
 
 ### Want to Contribute?
 

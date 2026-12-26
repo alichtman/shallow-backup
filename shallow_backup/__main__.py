@@ -383,7 +383,7 @@ def cli(
     """
     \b
     Easily back up installed packages, dotfiles, and more.
-    You can edit which files are backed up in ~/.shallow-backup.
+    Use --edit to change which files are backed up.
 
     Written by Aaron Lichtman (@alichtman).
     """
