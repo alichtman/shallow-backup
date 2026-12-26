@@ -23,6 +23,7 @@ from .merge import (
     SAME,
     Item,
     has_conflict_markers,
+    merge_text,
 )
 from .plan import Plan
 
@@ -137,9 +138,21 @@ def resolve_conflicts(repo: DotfilesRepo, plan: Plan) -> None:
             ),
         ]
         if item.conflict_text is not None:
-            choices.append((Messages.SYNC_EDIT_CONFLICTS, "edit"))
+            choices = [
+                (Messages.SYNC_USE_REPO_LINES, "repo lines"),
+                (Messages.SYNC_USE_MACHINE_LINES, "machine lines"),
+                (Messages.SYNC_EDIT_CONFLICTS, "edit"),
+                *choices,
+            ]
         while True:
             choice = choose(Messages.SYNC_CONFLICT_IN.format(path=item.path), choices)
+            if choice in ("repo lines", "machine lines"):
+                prefer = "ours" if choice == "repo lines" else "theirs"
+                contents, _ = merge_text(
+                    repo, item.base, item.repo, item.machine, prefer
+                )
+                item.merged = File(item.repo.mode, repo.store(contents))
+                break
             if choice != "edit":
                 item.merged = item.repo if choice == "repo" else item.machine
                 break

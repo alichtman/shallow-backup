@@ -168,6 +168,8 @@ Run `shallow-backup --sync-dots` on each computer. It:
 3. Shows you what will change, and asks about conflicts, new files and deletions. Nothing is changed until you choose to commit and install.
 4. Commits the result, installs it on this computer, and offers to push it.
 
+If both sides changed the same lines, you can use the lines of one side and keep the other changes of both, edit the file yourself, or use one side's whole file.
+
 Add `--dry-run` to only see what would change. It fetches from the remote, but doesn't merge anything.
 
 If the repo's config has a new [`backup_condition` or `reinstall_condition`](#conditional-backup-and-reinstallation), you're asked before that command runs. `--dry-run` never runs new ones.

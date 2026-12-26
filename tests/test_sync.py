@@ -764,3 +764,50 @@ def test_dry_run_shows_diverged_commits(env, answers, diverge, capsys):
     output = capsys.readouterr().out
     assert "You'd be asked about: notes" in output
     assert ".a" in output.split("Conflicts:")[1]
+
+
+@pytest.mark.parametrize("committed", [False, True])
+@pytest.mark.parametrize(
+    ("choice", "first_line", "remote_change", "local_change"),
+    [
+        ("repo lines", "remote\n", True, True),
+        ("machine lines", "local\n", True, True),
+        ("repo", "remote\n", True, False),
+        ("machine", "local\n", False, True),
+    ],
+)
+def test_conflict_choices(
+    env, answers, diverge, committed, choice, first_line, remote_change, local_change
+):
+    """Both sides change the first line, and each also has a change that doesn't conflict."""
+    middle = LINES + "middle\n" + LINES
+    local = "local\n" + LINES + "middle\nlocal too\n" + LINES
+    diverge(
+        {".a": "first\n" + middle},
+        remote={".a": "remote\n" + middle + "remote too\n"},
+        local={".a": local} if committed else {".dir/b": "b\n"},
+    )
+    env.install({".a": local})
+    answers["choose"] = [choice, "apply"]
+    assert env.sync() == 0
+    merged = env.committed(".a")
+    assert env.installed(".a") == merged
+    assert merged.startswith(first_line)
+    assert ("remote too\n" in merged) is remote_change
+    assert ("local too\n" in merged) is local_change
+    assert "<<<<<<<" not in merged
+
+
+def test_conflicting_lines_cannot_be_chosen_for_a_deletion(env, monkeypatch):
+    simple(env, {".a": "1\n"})
+    env.commit({".a": None})
+    env.install({".a": "2\n"})
+    offered = []
+
+    def choose(message, choices):
+        offered.extend(value for _, value in choices)
+        return "repo"
+
+    monkeypatch.setattr(prompts, "choose", choose)
+    prompts.resolve_conflicts(DotfilesRepo(str(env.dots)), env.plan())
+    assert offered == ["repo", "machine"]

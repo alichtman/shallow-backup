@@ -362,8 +362,10 @@ class Messages:
     SYNC_CHOOSE_NEW_FILES = (
         "Which new files should be added to the repo? (space to select)"
     )
-    SYNC_USE_REPO_VERSION = "Use the repo's version{note}"
-    SYNC_USE_MACHINE_VERSION = "Use this machine's version{note}"
+    SYNC_USE_REPO_LINES = "Merge, and use the repo's lines where they conflict"
+    SYNC_USE_MACHINE_LINES = "Merge, and use this machine's lines where they conflict"
+    SYNC_USE_REPO_VERSION = "Use the repo's version of the whole file{note}"
+    SYNC_USE_MACHINE_VERSION = "Use this machine's version of the whole file{note}"
     SYNC_EDIT_CONFLICTS = "Edit the conflicts in $EDITOR"
     SYNC_CONFLICT_IN = "Conflict in {path}"
     SYNC_STILL_HAS_CONFLICTS = "{path} still has conflicts."
