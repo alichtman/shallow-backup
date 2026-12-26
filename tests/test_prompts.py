@@ -29,6 +29,22 @@ def test_main_menu(answer):
     assert main_menu_prompt() == "back up all"
 
 
+def test_dotfiles_menu_explains_the_directions(monkeypatch):
+    shown = []
+
+    def prompt(questions):
+        shown.extend(questions[0].choices)
+        return {"choice": questions[0].choices[1].value}
+
+    monkeypatch.setattr("inquirer.prompt", prompt)
+    assert dotfiles_menu_prompt() == "sync dotfiles"
+    labels = [str(choice) for choice in shown]
+    assert "computer -> repo" in labels[0]
+    assert "computer <-> repo" in labels[1]
+    assert "repo -> computer" in labels[2]
+    assert all(len(label) <= 75 for label in labels)  # For a terminal with 80 columns
+
+
 @pytest.mark.parametrize(
     ("prompt", "answers"),
     [

@@ -118,6 +118,10 @@ class Messages:
         "To choose, run shallow-backup without any flags, or use --manage."
     )
     CHOOSE_LOCATION = "Which of your two backup locations should be used?"
+    # In the menu, so keep them short
+    DESCRIBE_BACK_UP = "computer -> repo   Save this computer's files"
+    DESCRIBE_SYNC = "computer <-> repo  Merge changes from both"
+    DESCRIBE_REINSTALL = "repo -> computer   Replace this computer's files"
     CHOICE_IS_SHARED = (
         "If your computers share this config, the choice applies to all of them.\n"
         'To change it later, pick "Change what to manage" in the menu.'

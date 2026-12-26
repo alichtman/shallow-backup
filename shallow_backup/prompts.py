@@ -300,15 +300,26 @@ def keep_dotfiles_prompt() -> bool | None:
     return {keep: True, only_repo: False}.get(answers["choice"]) if answers else None
 
 
-def action_prompt(choices: list[str]) -> str:
+def action_prompt(
+    choices: list[str], descriptions: dict[str, str] | None = None
+) -> str:
     """
     Prompt user for an action.
+    :param descriptions: Shown next to the choices.
     """
+    descriptions = descriptions or {}
+    width = max(len(choice) for choice in choices)
+    labels = [
+        f"{choice:<{width}}   {descriptions[choice]}"
+        if choice in descriptions
+        else choice
+        for choice in choices
+    ]
     questions = [
         inquirer.List(
             "choice",
             message=Fore.GREEN + Style.BRIGHT + Messages.CHOOSE_ACTION + Fore.BLUE,
-            choices=choices,
+            choices=list(zip(labels, choices, strict=True)),
         ),
     ]
 
@@ -349,5 +360,10 @@ def dotfiles_menu_prompt():
             " Remove path from config",
             " Change what to manage",
             " Edit config",
-        ]
+        ],
+        descriptions={
+            " Back up dotfiles": Messages.DESCRIBE_BACK_UP,
+            " Sync dotfiles": Messages.DESCRIBE_SYNC,
+            " Reinstall dotfiles": Messages.DESCRIBE_REINSTALL,
+        },
     )
