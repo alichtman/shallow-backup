@@ -315,6 +315,7 @@ To go back to full backups, remove `dotfiles_path` from the config with `$ shall
    - `pip`
    - `pip3`
    - `npm`
+   - `snap`, except for snaps installed from a local file. Reinstalling them uses `sudo`, and is skipped if you're not on Linux.
    - `macports`
    - `VSCode` Extensions
    - System Applications
@@ -352,6 +353,7 @@ shallow-backup/
     ├── npm_list.txt
     ├── pip3_list.txt
     ├── pip_list.txt
+    ├── snap_list.txt
     ├── system_apps_list.txt
     └── vscode_list.txt
 ```

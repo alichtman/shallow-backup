@@ -253,6 +253,26 @@ def save_npm_list(npm_json_path: str, dest: str):
     os.remove(npm_json_path)
 
 
+# Turns the table from `snap list` into arguments for `snap install`.
+# Columns: Name, Version, Rev, Tracking, Publisher, Notes (separated by commas)
+# Skipped: the system's own snaps, which snapd installs when they're needed, and snaps
+# installed from a local file (revision x1, x2, ...), which aren't in the store.
+# Branches are shown as `latest/stable/…`, so only the track and risk level are kept.
+SNAP_LIST_TO_ARGS = r"""
+NR == 1 || $3 ~ /^x/ { next }
+$NF ~ /(^|,)(core|base|snapd|os|gadget|kernel)(,|$)/ { next }
+{
+    sub("/…$", "", $4)
+    args = $1
+    if ($4 != "-") args = args " --channel=" $4
+    count = split($NF, notes, ",")
+    for (i = 1; i <= count; i++)
+        if (notes[i] ~ /^(classic|devmode|jailmode)$/) args = args " --" notes[i]
+    print args
+}
+"""
+
+
 def backup_packages(
     backup_path, dry_run: bool = False, verbose: bool = False, skip=False
 ):
@@ -287,6 +307,11 @@ def backup_packages(
             "VSCode",
             "code --list-extensions --show-versions",
             f"{backup_path}/vscode_list.txt",
+        ),
+        (
+            "snap",
+            f"snap list | awk {quote(SNAP_LIST_TO_ARGS)}",
+            f"{backup_path}/snap_list.txt",
         ),
         ("macports", "port installed requested", f"{backup_path}/macports_list.txt"),
         (

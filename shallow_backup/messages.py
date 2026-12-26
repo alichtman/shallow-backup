@@ -368,6 +368,7 @@ class Messages:
     PACKAGE_MANAGERS_FOUND = "Package Manager Backups Found:"
     COMMAND_NOT_FOUND = "Command not found. Is it installed?"
     MACPORTS_NOT_SUPPORTED = "WARNING: Macports reinstallation is not supported."
+    SNAPS_ONLY_ON_LINUX = "Skipping snaps, because they only work on Linux."
     PACKAGES_REINSTALLED_HEADER = "PACKAGE REINSTALLATION COMPLETED"
 
     # Sync
