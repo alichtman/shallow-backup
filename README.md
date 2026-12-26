@@ -6,7 +6,13 @@
 
 <!-- [![Coverage Status](https://coveralls.io/repos/github/alichtman/shallow-backup/badge.svg?branch=master)](https://coveralls.io/github/alichtman/shallow-backup?branch=master) -->
 
-`shallow-backup` lets you easily create lightweight backups of installed packages, applications, fonts and dotfiles, and automatically push them to a remote Git repository.
+`shallow-backup` backs up your dotfiles to a git repo, keeps them in sync between computers, and sets them up on a new one. It can also back up your installed packages, fonts and app configs.
+
+```bash
+$ shallow-backup --backup-dots             # Back up your dotfiles
+$ shallow-backup --bootstrap-dots <url>    # Set up another computer
+$ shallow-backup --sync-dots               # Merge changes from all of your computers
+```
 
 I use it to manage [my dotfiles](https://github.com/alichtman/dotfiles).
 
@@ -16,50 +22,44 @@ I use it to manage [my dotfiles](https://github.com/alichtman/dotfiles).
 
 - [Why?](#why)
 - [Installation](#installation)
-  - [Method 1: <a href="https://pypi.org/project/shallow-backup/" rel="nofollow">pipx</a>](#method-1-pipx)
+  - [Method 1: `pipx`](#method-1-pipx)
   - [Method 2: `uv`](#method-2-uv)
   - [Method 3: Install From Source](#method-3-install-from-source)
-- [Dependencies](#dependencies)
+  - [Dependencies](#dependencies)
 - [Getting Started](#getting-started)
   - [Back up your dotfiles](#back-up-your-dotfiles)
   - [Set up another computer](#set-up-another-computer)
   - [Day to day](#day-to-day)
   - [Back up everything](#back-up-everything)
-- [Usage](#usage)
 - [Recipes](#recipes)
-  - [Switch to only backing up dotfiles](#switch-to-only-backing-up-dotfiles)
-  - [Maintain a separate repo for your dotfiles](#maintain-a-separate-repo-for-your-dotfiles)
   - [Synchronize dotfiles on multiple computers](#synchronize-dotfiles-on-multiple-computers)
-  - [Reinstall dotfiles from a backup](#reinstall-dotfiles-from-a-backup)
-- [What can I back up?](#what-can-i-back-up)
+  - [Different dotfiles on macOS and Linux](#different-dotfiles-on-macos-and-linux)
+  - [Keep a file out of the repo](#keep-a-file-out-of-the-repo)
+  - [Move from a full backup to a dotfiles repo](#move-from-a-full-backup-to-a-dotfiles-repo)
+- [Full backups](#full-backups)
+  - [Keep your dotfiles in a separate repo](#keep-your-dotfiles-in-a-separate-repo)
+  - [Restore a full backup](#restore-a-full-backup)
 - [Configuration](#configuration)
+  - [Default dotfiles](#default-dotfiles)
   - [Conditional Backup and Reinstallation](#conditional-backup-and-reinstallation)
-- [Git Integration](#git-integration)
-  - [A Word of Caution](#a-word-of-caution)
+  - [Example config](#example-config)
   - [.gitignore](#gitignore)
-- [Output Structure](#output-structure)
+- [Secrets and safety](#secrets-and-safety)
+- [Command reference](#command-reference)
+- [`zsh` Completions](#zsh-completions)
 - [Want to Contribute?](#want-to-contribute)
 
 ### Why?
 
-I wanted a tool that allows you to:
-
-- Back up dotfiles _from where they live on the system_.
-- Back up files from _any_ path on the system, not just `$HOME`.
-- Reinstall them from the backup directory idempotently.
-- Backup and reinstall files conditionally, so you can easily manage dotfiles across multiple systems.
-- Copy files on installation and backup, as opposed to symlinking them.
-- Backup package installations in a highly compressed manner.
-- Not worry about accidentally doing something dangerous / destructive (is user-protective).
-
-`shallow-backup` checks all of those boxes.
+- Your dotfiles stay where they are. They're copied to the repo and back, not symlinked.
+- It backs up files from _any_ path, not just `$HOME`.
+- You can [use different dotfiles on different computers](#different-dotfiles-on-macos-and-linux).
+- Package installations are saved as short lists.
+- Every commit is scanned for secrets, and `--dry-run` shows what a command would do.
 
 ### Installation
 
 ---
-
-> **Warning**
-> Be careful running this with elevated privileges. Code execution can be achieved with write permissions on the config file.
 
 #### Method 1: [`pipx`](https://pypi.org/project/shallow-backup/)
 
@@ -81,14 +81,13 @@ $ cd shallow-backup
 $ uv tool install .
 ```
 
-### Dependencies
+#### Dependencies
 
----
+`shallow-backup` uses `pre-commit` and `trufflehog` to scan every commit for secrets, and stops before committing if they're missing. Install both before your first backup. With Homebrew:
 
-- `pre-commit`
-- `trufflehog`
-
-Install both before your first backup. `shallow-backup` uses them to scan every commit for secrets, and stops before committing if they're missing. With Homebrew, run `$ brew install pre-commit trufflehog`.
+```bash
+$ brew install pre-commit trufflehog
+```
 
 ### Getting Started
 
@@ -100,7 +99,7 @@ Install both before your first backup. `shallow-backup` uses them to scan every 
 
 1. Create an empty repo on GitHub, or wherever you host git repos. Make it private if you aren't sure what's in your dotfiles.
 
-2. The usual shell, git, tmux and Vim files are [backed up by default](#what-can-i-back-up). Add any others you care about:
+2. The usual shell, git, tmux and Vim files are [backed up by default](#default-dotfiles). Add any others you care about:
 
    ```bash
    $ shallow-backup --add-dot ~/.config/kitty
@@ -151,16 +150,293 @@ If you use more than one computer, use `--sync-dots` instead of `--backup-dots`.
 
 #### Back up everything
 
-To also back up packages, fonts and app configs, choose **Everything** when you're asked what to manage, or run `$ shallow-backup --backup-all`. These backups go in `~/shallow-backup`, with [one folder for each type](#output-structure).
+To also back up packages, fonts and app configs, choose **Everything** when you're asked what to manage, or run `$ shallow-backup --backup-all`. These backups go in `~/shallow-backup`, with one folder for each type. See [Full backups](#full-backups).
 
-### Usage
+### Recipes
 
 ---
 
-- To start the interactive program, run `$ shallow-backup`.
-- To backup your dotfiles, run `$ shallow-backup --backup-dots`.
+#### Synchronize dotfiles on multiple computers
 
-`shallow-backup` was built with scripting in mind. Every feature that's supported in the interactive program is supported with command line arguments.
+Run `shallow-backup --sync-dots` on each computer. It:
+
+1. Pulls the latest changes from the remote.
+2. Merges the dotfiles on this computer with the ones in the repo. It remembers which version of each file it last synced, so it can tell a change you made here from a change that this computer never got.
+3. Shows you what will change, and asks about conflicts, new files and deletions. Nothing is changed until you choose to commit and install.
+4. Commits the result, installs it on this computer, and offers to push it.
+
+Add `--dry-run` to only see what would change.
+
+If the repo's config has a new [`backup_condition` or `reinstall_condition`](#conditional-backup-and-reinstallation), you're asked before that command runs. `--dry-run` never runs new ones.
+
+![Syncing dotfiles with help from Claude](img/sync-dots-demo.gif)
+
+> **Warning**
+> Don't use `--backup-dots` on a computer that is behind the repo. It copies this computer's files over the repo, which undoes every newer change without reporting a conflict.
+
+The first time you sync a computer, there is no record of the last sync, so `shallow-backup` guesses it from the repo's history. Check those changes carefully.
+
+##### AI help with merging
+
+`--sync-dots` can start Claude Code, Codex or Muse to resolve conflicts and check files that changed on both sides. It explains what it did and why before you approve anything. The first sync asks which tool you want, and saves your choice in the config for all of your machines:
+
+```json
+"ai_tool": "claude"
+```
+
+Use `"claude"`, `"codex"`, `"muse"`, or `false` to never use AI. `--ai-tool` and `--no-ai` override it for one sync.
+
+The tool runs in a temporary directory with copies of only the files that need a review. Those copies are sent to the tool's provider. Files that look private (like `.ssh`) or where `trufflehog` finds a possible secret are left out, but no scan finds everything, so check the list before you start the tool. It isn't used if only one side changed.
+
+If your dotfiles are in a separate repo, `--sync-dots` doesn't commit the updated submodule to the parent repo. The next backup will offer to do that.
+
+##### Where the last sync is stored
+
+The record is stored in the dotfiles repo as `refs/shallow-backup/synced`, and isn't pushed. The dotfiles from before the last sync are kept in `refs/shallow-backup/pre-sync`. To see an old version of a file, run `$ git show refs/shallow-backup/pre-sync:.config/zsh/.zshrc` in the dotfiles repo.
+
+#### Different dotfiles on macOS and Linux
+
+Give a dotfile a [condition](#conditional-backup-and-reinstallation) to only use it on some computers. This one is only backed up and installed on macOS:
+
+```json
+".config/karabiner": {
+	"backup_condition": "uname | grep Darwin",
+	"reinstall_condition": "uname | grep Darwin"
+}
+```
+
+If you make a full backup, use `--sync-dots` instead of `--backup-dots` to share dotfiles like these. A full backup clears the `dotfiles` folder first, which removes the ones that were skipped on this computer.
+
+#### Keep a file out of the repo
+
+To back up a folder without everything in it, add a rule to `dotfiles-gitignore` in the config with `$ shallow-backup --edit`:
+
+```json
+"dotfiles-gitignore": [".DS_Store", ".ssh", ".pypirc", ".config/zsh/.zcompdump*"]
+```
+
+If the file was committed before, also run `$ git rm --cached <file>` in the dotfiles repo. It will still be in the repo's history.
+
+#### Move from a full backup to a dotfiles repo
+
+If your dotfiles already have their own repo, point `shallow-backup` at it:
+
+```bash
+$ shallow-backup --dots-repo ~/dotfiles
+```
+
+If they don't, use the path of a new folder, and then run `$ shallow-backup --backup-dots`.
+
+If the repo is in `~/shallow-backup/dotfiles`, move it first. This is the default location, but any other works too:
+
+```bash
+$ mkdir -p ~/.local/share/shallow-backup
+$ mv ~/shallow-backup/dotfiles ~/.local/share/shallow-backup/dotfiles
+$ shallow-backup --dots-repo ~/.local/share/shallow-backup/dotfiles
+```
+
+From then on, `--backup-dots`, `--reinstall-dots`, `--sync-dots` and the interactive menu work directly on that git repo. There is no parent `~/shallow-backup` directory, and packages, fonts and app configs are left alone.
+
+- Backing up only replaces the paths in your config, so other files in the repo are safe. Files you delete from a backed up folder are also deleted from the repo, but a dotfile that doesn't exist on this computer stays in it.
+- Rules in the repo's `.gitignore` are added to `dotfiles-gitignore` in the config. Make later changes there.
+- The path is saved as `dotfiles_path` in the config. If your computers share the config, keep the repo in the same place on all of them.
+
+To go back to full backups, remove `dotfiles_path` from the config with `$ shallow-backup --edit`.
+
+### Full backups
+
+---
+
+`$ shallow-backup --backup-all` backs up your [dotfiles](#default-dotfiles) and:
+
+1. App Config Files
+
+   - VSCode
+   - Sublime Text 2/3
+   - Terminal.app
+
+2. Installed Packages
+
+   - `brew` and `cask`
+   - `cargo`
+   - `gem`
+   - `pip`
+   - `pip3`
+   - `npm`
+   - `macports`
+   - `VSCode` Extensions
+   - System Applications
+
+3. User installed `fonts`.
+
+It creates this in `~/shallow-backup`. Change the location with `--new-path`.
+
+```shell
+shallow-backup/
+├── configs
+│   ├── sublime2/
+│   ├── sublime3/
+│   ├── terminal_plist
+│   └── vscode/
+├── dotfiles
+│   ├── .bash_profile
+│   ├── .bashrc
+│   ├── .config
+│   │   ├── git/
+│   │   ├── shallow-backup.json
+│   │   └── ...
+│   ├── .pypirc
+│   ├── .ssh/
+│   └── ...
+├── fonts
+│   ├── AllerDisplay.ttf
+│   ├── Aller_Bd.ttf
+│   └── ...
+└── packages
+    ├── brew_list.txt
+    ├── cargo_list.txt
+    ├── gem_list.txt
+    ├── macports_list.txt
+    ├── npm_list.txt
+    ├── pip3_list.txt
+    ├── pip_list.txt
+    ├── system_apps_list.txt
+    └── vscode_list.txt
+```
+
+#### Keep your dotfiles in a separate repo
+
+There are two ways to give your dotfiles their own repo:
+
+- **If you only back up dotfiles**, they [already have one](#back-up-your-dotfiles).
+- **If you make full backups**, you can nest a dotfiles repo in the backup. That way you can share your dotfiles without sharing the rest.
+
+To set up a nested repo:
+
+1. Make a full backup.
+2. Create an empty repo for your dotfiles on GitHub, or wherever you host git repos.
+3. Stop tracking the dotfiles in the parent repo, and turn the `dotfiles` folder into its own repo. No files are deleted:
+
+   ```bash
+   $ cd ~/shallow-backup
+   $ git rm -r --cached dotfiles
+   $ cd dotfiles
+   $ git init
+   $ git remote add origin <url of your dotfiles repo>
+   ```
+
+From then on, backups offer to commit and push the dotfiles repo first, and then the parent repo. The parent only records which commit the dotfiles repo is on, so push both.
+
+#### Restore a full backup
+
+1. Clone the backup repo to `~/shallow-backup`. If your dotfiles have [their own repo](#keep-your-dotfiles-in-a-separate-repo) inside it, also clone that one, to `~/shallow-backup/dotfiles`.
+2. Copy your config from `dotfiles/.config/shallow-backup.json` in the backup to `~/.config/shallow-backup.json`, or to `$XDG_CONFIG_HOME` if you set it. Check that `backup_path` in it is the directory you cloned to, not the `dotfiles` folder inside it.
+3. Run `$ shallow-backup --reinstall-all`, or `--reinstall-dots` for only the dotfiles.
+
+Only the dotfiles in your config are installed, so files like the repo's `README.md` and `.gitignore` are ignored.
+
+### Configuration
+
+---
+
+If you'd like to modify which files are backed up, you can edit the `JSON` config file. This file is looked for in the following locations, in this order:
+
+1. `$SHALLOW_BACKUP_CONFIG_DIR/shallow-backup.json`
+2. `$XDG_CONFIG_HOME/shallow-backup.json`
+3. `~/.config/shallow-backup.json`
+
+#### Default dotfiles
+
+- `~/.bash_profile`
+- `~/.bashrc`
+- `~/.config/git/`
+- `~/.config/nvim/`
+- `~/.config/shallow-backup.json`
+- `~/.config/tmux/`
+- `~/.config/zsh/`
+- `~/.gitconfig`
+- `~/.profile`
+- `~/.pypirc`
+- `~/.ssh/`
+- `~/.tmux.conf`
+- `~/.vimrc`
+- `~/.zprofile`
+- `~/.zshenv`
+- `~/.zshrc`
+
+Any that don't exist on your computer are skipped. New defaults aren't added to a config you already have.
+
+If a folder in the list is a git repo itself, its files are backed up, but not its history.
+
+`~/.ssh/` and `~/.pypirc` are copied, but `.gitignore` keeps them out of commits. Use `--add-dot` to add more.
+
+#### Conditional Backup and Reinstallation
+
+> **Warning**
+> This feature allows code execution (by design). If untrusted users can write to your config, they can achieve code execution next time you invoke `shallow-backup` _backup_ or _reinstall_ functions. Starting in `v5.2`, the config file will have default permissions of `644`, and a warning will be printed if others can write to the config.
+
+Every key under dotfiles has two optional subkeys: `backup_condition` and `reinstall_condition`. Both of these accept expressions that will be evaluated with `bash`. An empty string (`""`) is the default value, and is considered to be `True`. If the return value of the expression is `0`, this is considered `True`. Otherwise, it is `False`. This lets you do simple things like preventing backup with:
+
+```javascript
+// Because `$ false` returns 1
+"backup_condition": "false"
+```
+
+And also more complicated things like only backing up certain files if an environment variable is set:
+
+```javascript
+"backup_condition": "[[ -n \"$ENV_VAR\" ]]"
+```
+
+#### Example config
+
+Here's a short example config. This one only backs up and installs `kitty`'s config on macOS:
+
+```json
+{
+	"backup_path": "~/shallow-backup",
+	"lowest_supported_version": "5.0.0a",
+	"dotfiles": {
+		".config/kitty": {
+			"backup_condition": "uname | grep Darwin",
+			"reinstall_condition": "uname | grep Darwin"
+		},
+		".config/nvim": {},
+		"/etc/zshenv": {}
+	},
+	"root-gitignore": [".DS_Store", "dotfiles/.ssh", "dotfiles/.pypirc"],
+	"dotfiles-gitignore": [".DS_Store", ".ssh", ".pypirc"],
+	"config_mapping": {
+		"/Users/me/Library/Preferences/com.apple.Terminal.plist": "terminal_plist"
+	}
+}
+```
+
+For a full config, see the one in [my dotfiles](https://github.com/alichtman/dotfiles/blob/main/.config/shallow-backup.json).
+
+#### .gitignore
+
+Each backup writes `.gitignore` from the config, so make changes there instead of in the file:
+
+- `dotfiles-gitignore` is for the dotfiles repo.
+- `root-gitignore` is for the parent repo of a full backup. Its paths start with `dotfiles/`.
+
+`default-gitignore`, from before `v4.0`, still works in place of `root-gitignore`.
+
+### Secrets and safety
+
+---
+
+- Dotfiles can contain API keys and passwords. If you back up to a public repo, look at every file to make sure you want it to be public.
+- `trufflehog` scans every commit and stops it if it finds a secret. No scan finds everything.
+- `.ssh/` and `.pypirc` are copied, but [`.gitignore`](#gitignore) keeps them out of commits. To commit them anyway, remove them from `root-gitignore` and `dotfiles-gitignore` in the config.
+- Anyone who can write to your config can run code as you, through [conditions](#conditional-backup-and-reinstallation). Be careful running `shallow-backup` with elevated privileges.
+
+### Command reference
+
+---
+
+`$ shallow-backup` opens an interactive menu. Everything in it can also be done with command line arguments, so you can use it in scripts.
 
 ```shell
 Usage: shallow-backup [OPTIONS]
@@ -206,250 +482,9 @@ Options:
   -h, -help, --help            Show this message and exit.
 ```
 
-### Recipes
-
----
-
-#### Switch to only backing up dotfiles
-
-If you're new to `shallow-backup`, see [Getting Started](#getting-started) instead.
-
-Point `shallow-backup` at your dotfiles repo once:
-
-```bash
-$ shallow-backup --dots-repo ~/dotfiles
-```
-
-From then on, `--backup-dots`, `--reinstall-dots`, `--sync-dots` and the interactive menu work directly on that git repo. There is no parent `~/shallow-backup` directory, and packages, fonts and app configs are left alone.
-
-- Backing up only replaces the paths in your config, so other files in the repo are safe. Files you delete from a backed up folder are also deleted from the repo, but a dotfile that doesn't exist on this computer stays in it.
-- Rules in the repo's `.gitignore` are added to `dotfiles-gitignore` in the config. Make later changes there.
-- The path is saved as `dotfiles_path` in the config. If your computers share the config, keep the repo in the same place on all of them.
-
-If your dotfiles are already in their own repo in `~/shallow-backup/dotfiles`, move it first. This is the default location, but any other works too:
-
-```bash
-$ mkdir -p ~/.local/share/shallow-backup
-$ mv ~/shallow-backup/dotfiles ~/.local/share/shallow-backup/dotfiles
-$ shallow-backup --dots-repo ~/.local/share/shallow-backup/dotfiles
-```
-
-The default is `$XDG_DATA_HOME/shallow-backup/dotfiles` if you set `$XDG_DATA_HOME`.
-
-To go back to full backups, remove `dotfiles_path` from the config with `$ shallow-backup --edit`.
-
-#### Maintain a separate repo for your dotfiles
-
-If you only back up dotfiles, [they already have their own repo](#back-up-your-dotfiles). This is for full backups. After making your first backup, `cd` into the `dotfiles/` directory and run `$ git init`. Create a `.gitignore`, and a create / set up (link the upstream remote, etc) a new repo on your favorite version control platform. With operations involving the parent `shallow-backup` repo, `shallow-backup` will prompt you interactively to update the nested submodule. After that is taken care of, `shallow-backup` will move on to updating the parent. The `dotfiles` repo will be tracked as a submodule.
-
-#### Synchronize dotfiles on multiple computers
-
-Run `shallow-backup --sync-dots` on each computer. It:
-
-1. Pulls the latest changes from the remote.
-2. Merges the dotfiles on this computer with the ones in the repo. It remembers which version of each file it last synced, so it can tell a change you made here from a change that this computer never got.
-3. Shows you what will change, and asks about conflicts, new files and deletions. Nothing is changed until you choose to commit and install.
-4. Commits the result, installs it on this computer, and offers to push it.
-
-Add `--dry-run` to only see what would change.
-
-If the repo's config has a new [`backup_condition` or `reinstall_condition`](#conditional-backup-and-reinstallation), you're asked before that command runs. `--dry-run` never runs new ones.
-
-![Syncing dotfiles with help from Claude](img/sync-dots-demo.gif)
-
-> **Warning**
-> Don't use `--backup-dots` on a computer that is behind the repo. It copies this computer's files over the repo, which undoes every newer change without reporting a conflict.
-
-The first time you sync a computer, there is no record of the last sync, so `shallow-backup` guesses it from the repo's history. Check those changes carefully.
-
-The record is stored in the dotfiles repo as `refs/shallow-backup/synced`, and isn't pushed. The dotfiles from before the last sync are kept in `refs/shallow-backup/pre-sync`. To see an old version of a file, run `$ git show refs/shallow-backup/pre-sync:.config/zsh/.zshrc` in the dotfiles repo.
-
-##### AI help with merging
-
-`--sync-dots` can start Claude Code, Codex or Muse to resolve conflicts and check files that changed on both sides. It explains what it did and why before you approve anything. The first sync asks which tool you want, and saves your choice in the config for all of your machines:
-
-```json
-"ai_tool": "claude"
-```
-
-Use `"claude"`, `"codex"`, `"muse"`, or `false` to never use AI. `--ai-tool` and `--no-ai` override it for one sync.
-
-The tool runs in a temporary directory with copies of only the files that need a review. Those copies are sent to the tool's provider. Files that look private (like `.ssh`) or where `trufflehog` finds a possible secret are left out, but no scan finds everything, so check the list before you start the tool. It isn't used if only one side changed.
-
-If your dotfiles are in a separate repo, `--sync-dots` doesn't commit the updated submodule to the parent repo. The next backup will offer to do that.
-
-#### Reinstall dotfiles from a backup
-
-If you only back up dotfiles, use [`--bootstrap-dots`](#set-up-another-computer) on a new computer.
-
-If they're part of a full backup:
-
-1. Clone the backup repo to `~/shallow-backup`. If your dotfiles have [their own repo](#maintain-a-separate-repo-for-your-dotfiles) inside it, you can clone just that one, to `~/shallow-backup/dotfiles`.
-2. Copy your config from `dotfiles/.config/shallow-backup.json` in the backup to `~/.config/shallow-backup.json`, or to `$XDG_CONFIG_HOME` if you set it. Check that `backup_path` in it is the directory you cloned to, not the `dotfiles` folder inside it.
-3. Run `$ shallow-backup --reinstall-dots`.
-
-Only the paths in your config are installed, so files like the repo's `README.md` and `.gitignore` are ignored.
-
 ### `zsh` Completions
 
 Available in [`zsh-users/zsh-completions`](https://github.com/zsh-users/zsh-completions/blob/master/src/_shallow-backup). Follow the [installation instructions here](https://github.com/zsh-users/zsh-completions/tree/master#using-zsh-frameworks).
-
-### What can I back up?
-
----
-
-By default, `shallow-backup` backs these up.
-
-1. Dotfiles and dotfolders
-
-   - `~/.bash_profile`
-   - `~/.bashrc`
-   - `~/.config/git/`
-   - `~/.config/nvim/`
-   - `~/.config/shallow-backup.json`
-   - `~/.config/tmux/`
-   - `~/.config/zsh/`
-   - `~/.gitconfig`
-   - `~/.profile`
-   - `~/.pypirc`
-   - `~/.ssh/`
-   - `~/.tmux.conf`
-   - `~/.vimrc`
-   - `~/.zprofile`
-   - `~/.zshenv`
-   - `~/.zshrc`
-
-   Any that don't exist on your computer are skipped. New defaults aren't added to a config you already have.
-
-   If a folder in the list is a git repo itself, its files are backed up, but not its history.
-
-   `~/.ssh/` and `~/.pypirc` are copied, but `.gitignore` keeps them out of commits. Use `--add-dot` to add more.
-
-2. App Config Files
-
-   - VSCode
-   - Sublime Text 2/3
-   - Terminal.app
-
-3. Installed Packages
-
-   - `brew` and `cask`
-   - `cargo`
-   - `gem`
-   - `pip`
-   - `pip3`
-   - `npm`
-   - `macports`
-   - `VSCode` Extensions
-   - System Applications
-
-4. User installed `fonts`.
-
-### Configuration
-
-If you'd like to modify which files are backed up, you can edit the `JSON` config file. This file is looked for in the following locations, in this order:
-
-1. `$SHALLOW_BACKUP_CONFIG_DIR/shallow-backup.json`
-2. `$XDG_CONFIG_HOME/shallow-backup.json`
-3. `~/.config/shallow-backup.json`
-
-#### Conditional Backup and Reinstallation
-
-> **Warning**
-> This feature allows code execution (by design). If untrusted users can write to your config, they can achieve code execution next time you invoke `shallow-backup` _backup_ or _reinstall_ functions. Starting in `v5.2`, the config file will have default permissions of `644`, and a warning will be printed if others can write to the config.
-
-Every key under dotfiles has two optional subkeys: `backup_condition` and `reinstall_condition`. Both of these accept expressions that will be evaluated with `bash`. An empty string (`""`) is the default value, and is considered to be `True`. If the return value of the expression is `0`, this is considered `True`. Otherwise, it is `False`. This lets you do simple things like preventing backup with:
-
-```javascript
-// Because `$ false` returns 1
-"backup_condition": "false"
-```
-
-And also more complicated things like only backing up certain files if an environment variable is set:
-
-```javascript
-"backup_condition": "[[ -n \"$ENV_VAR\" ]]"
-```
-
-Here's a short example config. This one only backs up and installs `kitty`'s config on macOS:
-
-```json
-{
-	"backup_path": "~/shallow-backup",
-	"lowest_supported_version": "5.0.0a",
-	"dotfiles": {
-		".config/kitty": {
-			"backup_condition": "uname | grep Darwin",
-			"reinstall_condition": "uname | grep Darwin"
-		},
-		".config/nvim": {},
-		"/etc/zshenv": {}
-	},
-	"root-gitignore": [".DS_Store", "dotfiles/.ssh", "dotfiles/.pypirc"],
-	"dotfiles-gitignore": [".DS_Store", ".ssh", ".pypirc"],
-	"config_mapping": {
-		"/Users/me/Library/Preferences/com.apple.Terminal.plist": "terminal_plist"
-	}
-}
-```
-
-For a full config, see the one in [my dotfiles](https://github.com/alichtman/dotfiles/blob/main/.config/shallow-backup.json).
-
-### Git Integration
-
----
-
-#### A Word of Caution
-
-This backup tool is git-integrated, meaning that you can easily store your backups remotely (on GitHub, for example.) Dotfiles and configuration files may contain sensitive information like API keys and ssh keys, and you don't want to make those public. To make sure no sensitive files are uploaded accidentally, `shallow-backup` writes a `.gitignore` file that excludes `.ssh/` and `.pypirc` by default. To commit them anyway, for example if you only back up locally, remove them from [`root-gitignore` and `dotfiles-gitignore` in the config](#gitignore). Don't edit the `.gitignore` file itself, because each backup writes it again from the config.
-
-_If you choose to back up to a public repository, look at every file you're backing up to make sure you want it to be public._
-
-> [!NOTE]
-> As of `v6.2`, `trufflehog` is run as a required precommit hook and will detect secrets.
-
-#### .gitignore
-
-As of `v4.0`, any `.gitignore` changes should be made in the `shallow-backup` config file. `.gitignore` changes that are meant to apply to all directories should be under the `root-gitignore` key. Dotfile specific gitignores should be placed under the `dotfiles-gitignore` key. The original `default-gitignore` key in the config is still supported for backwards compatibility, however, converting to the new config format is strongly encouraged.
-
-### Output Structure
-
----
-
-This is the layout of a full backup. If you only back up dotfiles, the repo has just what's in the `dotfiles` folder here.
-
-```shell
-shallow-backup/
-├── configs
-│   ├── sublime2/
-│   ├── sublime3/
-│   ├── terminal_plist
-│   └── vscode/
-├── dotfiles
-│   ├── .bash_profile
-│   ├── .bashrc
-│   ├── .config
-│   │   ├── git/
-│   │   ├── shallow-backup.json
-│   │   └── ...
-│   ├── .pypirc
-│   ├── .ssh/
-│   └── ...
-├── fonts
-│   ├── AllerDisplay.ttf
-│   ├── Aller_Bd.ttf
-│   └── ...
-└── packages
-    ├── brew_list.txt
-    ├── cargo_list.txt
-    ├── gem_list.txt
-    ├── macports_list.txt
-    ├── npm_list.txt
-    ├── pip3_list.txt
-    ├── pip_list.txt
-    ├── system_apps_list.txt
-    └── vscode_list.txt
-```
 
 ### Want to Contribute?
 
