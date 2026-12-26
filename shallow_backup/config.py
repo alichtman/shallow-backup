@@ -26,8 +26,10 @@ from .utils import (
 class ConfigKeys:
     """Names of the keys in the config file."""
 
+    # MANAGE_DOTFILES or MANAGE_EVERYTHING. Only needed to choose if both paths are set.
+    MANAGE = "manage"
     BACKUP_PATH = "backup_path"
-    # Turns on dotfiles-only mode. BACKUP_PATH is ignored if this is set.
+    # Turns on dotfiles-only mode, unless MANAGE says otherwise
     DOTFILES_PATH = "dotfiles_path"
     DOTFILES = "dotfiles"
     # Options of each path in DOTFILES
@@ -46,8 +48,13 @@ class ConfigKeys:
     LOWEST_SUPPORTED_VERSION = "lowest_supported_version"
 
 
-# They go first in the config, in this order
+# Values of ConfigKeys.MANAGE
+MANAGE_DOTFILES = "dotfiles"
+MANAGE_EVERYTHING = "everything"
+
 PATH_KEYS = (ConfigKeys.DOTFILES_PATH, ConfigKeys.BACKUP_PATH)
+# They go first in the config, in this order
+FIRST_KEYS = (ConfigKeys.MANAGE, *PATH_KEYS)
 
 
 def get_xdg_config_path() -> str:
@@ -73,10 +80,28 @@ def get_default_dotfiles_path() -> str:
 
 
 def get_backup_path(config: dict) -> str:
-    """Absolute path of the full backup. The key is optional, and unused if DOTFILES_PATH is set."""
+    """Absolute path of the full backup. The key is optional, and unused in dotfiles-only mode."""
     return expand_to_abs_path(
         config.get(ConfigKeys.BACKUP_PATH) or get_default_backup_path()
     )
+
+
+def managed_dotfiles_path(config: dict) -> str | None:
+    """The dotfiles repo, if it's the only thing to manage. None for a full backup."""
+    if config.get(ConfigKeys.MANAGE) == MANAGE_EVERYTHING:
+        return None
+    return config.get(ConfigKeys.DOTFILES_PATH)
+
+
+def check_managed(config: dict) -> None:
+    """Exit if it isn't clear what to manage. A wrong guess could back up too much."""
+    value = config.get(ConfigKeys.MANAGE)
+    if value not in (None, MANAGE_DOTFILES, MANAGE_EVERYTHING):
+        print_red_bold(Messages.INVALID_MANAGE.format(value=json.dumps(value)))
+        sys.exit(1)
+    if value == MANAGE_DOTFILES and not config.get(ConfigKeys.DOTFILES_PATH):
+        print_red_bold(Messages.MANAGE_WITHOUT_DOTFILES_PATH)
+        sys.exit(1)
 
 
 @lru_cache(maxsize=1)
@@ -128,9 +153,9 @@ def write_config(config, formatting_from: str | None = None) -> None:
         with open(formatting_from) as file:
             existing = file.read()
     indent = re.search(r"^([ \t]+)\S", existing, re.MULTILINE)
-    paths = {key: config[key] for key in PATH_KEYS if key in config}
+    first = {key: config[key] for key in FIRST_KEYS if key in config}
     text = json.dumps(
-        {**paths, **config},
+        {**first, **config},
         indent=indent.group(1) if indent else 4,
         ensure_ascii=existing.isascii(),
     )
@@ -149,7 +174,9 @@ def parse_config(contents: bytes) -> dict:
 def move_paths_to_top() -> None:
     """If the config has both paths, make sure that they're next to each other at the top."""
     config = get_config()
-    if all(key in config for key in PATH_KEYS) and tuple(config)[:2] != PATH_KEYS:
+    first = [key for key in FIRST_KEYS if key in config]
+    both_paths = all(key in config for key in PATH_KEYS)
+    if both_paths and list(config)[: len(first)] != first:
         try:
             write_config(config)
         except PermissionError:

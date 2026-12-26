@@ -1,5 +1,6 @@
 import os
 import sys
+from pathlib import Path
 
 import click
 import git
@@ -18,16 +19,23 @@ from .config import (
     ConfigKeys,
     add_dot_path_to_config,
     check_insecure_config_permissions,
+    check_managed,
     delete_config_file,
     edit_config,
     get_backup_path,
     get_config,
     get_config_path,
+    managed_dotfiles_path,
     move_paths_to_top,
     safe_create_config,
     write_config,
 )
-from .dotfiles_only import run_dotfiles_only, set_dotfiles_path, set_up_restore
+from .dotfiles_only import (
+    change_managed,
+    run_dotfiles_only,
+    set_dotfiles_path,
+    set_up_restore,
+)
 from .git_wrapper import (
     commit_and_push_without_asking,
     create_gitignore,
@@ -161,8 +169,10 @@ def run_from_menu(
         git_add_all_commit_push(repo, dry_run=dry_run)
     elif action == "reinstall":
         reinstall(target, backup_home_path, dry_run=dry_run, verbose=verbose)
-    elif target == "config" and dry_run:
+    elif target in ("config", "manage") and dry_run:
         print_path_yellow(Messages.DRY_RUN_CONFIG, get_config_path())
+    elif target == "manage":
+        change_managed()
     elif target == "config":
         config_actions = {
             "edit": edit_config,
@@ -174,8 +184,20 @@ def run_from_menu(
         confirm_destroy_backup(backup_home_path, dry_run)
 
 
+def refuse_to_destroy_dotfiles_repo(backup_home_path: str):
+    """Exit if the repo in dotfiles_path is in the backup directory, as it is by default."""
+    dotfiles_path = get_config().get(ConfigKeys.DOTFILES_PATH)
+    if not dotfiles_path:
+        return
+    repo = Path(expand_to_abs_path(dotfiles_path)).resolve()
+    if repo.exists() and repo.is_relative_to(Path(backup_home_path).resolve()):
+        print_red_bold(Messages.NOT_DELETING_DOTFILES_REPO.format(path=dotfiles_path))
+        sys.exit(1)
+
+
 def confirm_destroy_backup(backup_home_path: str, dry_run: bool):
     """Delete the backup directory if the user agrees."""
+    refuse_to_destroy_dotfiles_repo(backup_home_path)
     if dry_run:
         print_path_yellow(Messages.DRY_RUN_DESTROY_BACKUP, backup_home_path)
     elif prompt_yes_no(
@@ -251,6 +273,7 @@ def run_admin_action(
             delete_config_file()
     elif destroy_backup:
         backup_home_path = get_backup_path(get_config())
+        refuse_to_destroy_dotfiles_repo(backup_home_path)
         dotfiles_path = os.path.join(backup_home_path, "dotfiles")
         # Both are here by default, so this can be a dotfiles repo without a full backup,
         # if the config that had dotfiles_path was deleted.
@@ -497,7 +520,7 @@ def cli(
     elif dots_repo:
         only_dotfiles_path = set_dotfiles_path(dots_repo, remote, dry_run)
     else:
-        only_dotfiles_path = get_config().get(ConfigKeys.DOTFILES_PATH)
+        only_dotfiles_path = managed_dotfiles_path(get_config())
 
     backup_config = get_config()
 
@@ -519,6 +542,8 @@ def cli(
         )
         sys.exit()
 
+    check_managed(backup_config)
+
     # Start CLI
     if not (no_splash or auto_backup):
         splash_screen()
@@ -528,6 +553,7 @@ def cli(
     if (
         (selected == ("back up", "dotfiles") or not has_cli_arg)
         and not (only_dotfiles_path or new_path)
+        and ConfigKeys.MANAGE not in backup_config
         and not os.path.exists(os.path.join(get_backup_path(backup_config), ".git"))
         and sys.stdin.isatty()
     ):
@@ -539,16 +565,25 @@ def cli(
         elif chosen_path:
             only_dotfiles_path = set_dotfiles_path(chosen_path, remote, dry_run)
 
-    if only_dotfiles_path:
-        ignored_path = get_config().get(ConfigKeys.BACKUP_PATH)
-        if ignored_path:
-            if not dry_run:
-                move_paths_to_top()
+    config = get_config()
+    if not dry_run:
+        move_paths_to_top()
+    ignored_path = config.get(ConfigKeys.BACKUP_PATH)
+    if only_dotfiles_path and ignored_path and ConfigKeys.MANAGE not in config:
+        # Never ask in scripts, or if a flag says what to do
+        if not (has_cli_arg or new_path or dry_run) and sys.stdin.isatty():
+            if change_managed(can_postpone=True):
+                sys.exit()  # Setting up the backup would change files in it before the sync
+            backup_config = get_config()
+            only_dotfiles_path = managed_dotfiles_path(backup_config)
+        if ConfigKeys.MANAGE not in get_config():
             print_yellow_bold(
                 Messages.BACKUP_PATH_IGNORED.format(
                     dotfiles_path=only_dotfiles_path, backup_path=ignored_path
                 )
             )
+
+    if only_dotfiles_path:
         action, target = selected or (None, "dotfiles")
         if new_path or target not in ("dotfiles", "all"):
             print_red_bold(

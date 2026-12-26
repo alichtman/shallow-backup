@@ -6,6 +6,8 @@ import inquirer
 from colorama import Fore, Style
 
 from .config import (
+    MANAGE_DOTFILES,
+    MANAGE_EVERYTHING,
     ConfigKeys,
     add_dot_path_to_config,
     get_backup_path,
@@ -20,6 +22,7 @@ from .printing import (
     print_green_bold,
     print_path_blue,
     print_red_bold,
+    print_yellow_bold,
     prompt_yes_no,
 )
 from .utils import (
@@ -208,6 +211,45 @@ def first_run_prompt() -> tuple[str | None, str | None]:
     return None, None
 
 
+def manage_prompt(
+    dotfiles_path: str | None, backup_path: str, can_postpone: bool
+) -> str | None:
+    """
+    Ask whether to manage only the dotfiles or everything.
+    :return: The value for ConfigKeys.MANAGE, or None to decide later.
+    """
+    dotfiles = f" Just my dotfiles, in {dotfiles_path or 'their own git repo'}"
+    everything = (
+        f" Everything: dotfiles, packages, fonts and app configs, in {backup_path}"
+    )
+    print_yellow_bold(Messages.CHOICE_IS_SHARED)
+    answers = inquirer.prompt(
+        [
+            inquirer.List(
+                "choice",
+                message=Fore.GREEN
+                + Style.BRIGHT
+                + (
+                    Messages.CHOOSE_LOCATION
+                    if can_postpone
+                    else Messages.CHOOSE_WHAT_TO_MANAGE
+                )
+                + Fore.BLUE,
+                choices=[
+                    dotfiles,
+                    everything,
+                    " Decide later" if can_postpone else " Cancel",
+                ],
+            )
+        ]
+    )
+    if not answers:
+        sys.exit(1)
+    return {dotfiles: MANAGE_DOTFILES, everything: MANAGE_EVERYTHING}.get(
+        answers["choice"]
+    )
+
+
 def keep_dotfiles_prompt() -> bool | None:
     """
     Ask whether to keep backing up the dotfiles that aren't in the repo's config.
@@ -264,6 +306,7 @@ def main_menu_prompt():
             " Reinstall packages",
             " Add path to config",
             " Remove path from config",
+            " Change what to manage",
             " Edit config",
             " Destroy backup",
         ]
@@ -279,6 +322,7 @@ def dotfiles_menu_prompt():
             " Reinstall dotfiles",
             " Add path to config",
             " Remove path from config",
+            " Change what to manage",
             " Edit config",
         ]
     )
