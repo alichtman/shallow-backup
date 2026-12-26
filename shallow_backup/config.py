@@ -14,7 +14,13 @@ from .printing import (
     print_path_red,
     print_red_bold,
 )
-from .utils import contract_home, expand_to_abs_path, safe_mkdir, strip_home
+from .utils import (
+    contract_home,
+    expand_to_abs_path,
+    safe_mkdir,
+    strip_home,
+    to_repo_path,
+)
 
 
 class ConfigKeys:
@@ -82,6 +88,11 @@ def get_config_path() -> str:
         return new_config_path
 
 
+def config_repo_path() -> str:
+    """Where the config is stored, relative to the dotfiles directory."""
+    return to_repo_path(strip_home(get_config_path()))
+
+
 def get_config() -> dict:
     """
     :return Config.
@@ -115,6 +126,14 @@ def write_config(config, formatting_from: str | None = None) -> None:
     )
     with open(config_path, "w") as file:
         file.write(text + ("\n" if existing.endswith("\n") else ""))
+
+
+def parse_config(contents: bytes) -> dict:
+    try:
+        config = json.loads(contents)
+    except ValueError:
+        return {}
+    return config if isinstance(config, dict) else {}
 
 
 def add_config_value(text: str, key: str, value) -> str:

@@ -33,6 +33,7 @@ from .utils import (
     copyfile_with_exception_handler,
     evaluate_condition,
     expand_to_abs_path,
+    installed_path,
     is_excluded_dir,
     mkdir_overwrite,
     overwrite_dir_prompt_if_needed,
@@ -40,6 +41,7 @@ from .utils import (
     report_copy_error,
     run_cmd,
     safe_mkdir,
+    to_repo_path,
     write_cmd_stdout,
 )
 
@@ -63,14 +65,12 @@ def get_dotfile_path_pairs(
         # destination itself.
         dotfile_path = os.path.normpath(dotfile_path_from_config)
 
-        # If a file path in the config starts with /, it's a full path like /etc/ssh/
-        if dotfile_path.startswith("/"):
-            installed_path, backup_name = dotfile_path, ":" + dotfile_path[1:]
-        else:  # Dotfile living in $HOME
-            installed_path = os.path.join(home_path, dotfile_path)
-            backup_name = dotfile_path
+        backup_name = to_repo_path(dotfile_path)
         dot_path_pairs.append(
-            (installed_path, os.path.join(backup_dest_path, backup_name))
+            (
+                installed_path(backup_name, home_path),
+                os.path.join(backup_dest_path, backup_name),
+            )
         )
 
     # Copying a folder also copies everything in it, so skip paths inside other folders
@@ -135,13 +135,13 @@ def backup_dotfiles(
     dotfile_pairs = []
     missing = []
     for path_pair in dot_path_pairs:
-        installed_path = path_pair[0]
-        if os.path.isdir(installed_path):
+        source = path_pair[0]
+        if os.path.isdir(source):
             dotfolder_pairs.append(path_pair)
-        elif os.path.lexists(installed_path):
+        elif os.path.lexists(source):
             dotfile_pairs.append(path_pair)
         else:
-            missing.append(contract_home(installed_path))
+            missing.append(contract_home(source))
 
     if missing:
         print_path_yellow(Messages.NOT_ON_THIS_COMPUTER, ", ".join(missing))

@@ -1,9 +1,11 @@
 import sys
 
+import pytest
+
 from .testing_utility_functions import setup_env_vars, unset_env_vars
 
 sys.path.insert(0, "../shallow_backup")
-from shallow_backup.utils import run_cmd_return_bool
+from shallow_backup.utils import installed_path, run_cmd_return_bool, to_repo_path
 
 
 class TestUtilMethods:
@@ -35,3 +37,18 @@ class TestUtilMethods:
 
         should_pass = "[[ -n $SHALLOW_BACKUP_TEST_BACKUP_DIR ]]"
         assert run_cmd_return_bool(should_pass) is True
+
+
+@pytest.mark.parametrize(
+    ("config_path", "repo_path", "installed"),
+    [
+        (".zshrc", ".zshrc", "/home/me/.zshrc"),
+        (".config/git/", ".config/git", "/home/me/.config/git"),
+        ("/etc/zshenv", ":etc/zshenv", "/etc/zshenv"),
+        ("/etc/ssh/", ":etc/ssh", "/etc/ssh"),
+        ("/", ":", "/"),
+    ],
+)
+def test_repo_paths(config_path, repo_path, installed):
+    assert to_repo_path(config_path) == repo_path
+    assert installed_path(repo_path, "/home/me") == installed

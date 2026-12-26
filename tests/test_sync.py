@@ -4,19 +4,31 @@ import subprocess
 
 import pytest
 
-from shallow_backup import sync
+from shallow_backup.git_wrapper import (
+    FAILED_MERGE_REF,
+    PRE_SYNC_REF,
+    SYNCED_REF,
+    DotfilesRepo,
+)
+from shallow_backup.printing import printable
 from shallow_backup.sync import (
+    ai_review,
+    apply,
+    command,
+    prompts,
+    record,
+    record_matching_files,
+    sync_dotfiles,
+)
+from shallow_backup.sync.merge import (
     CONFLICT,
     FROM_MACHINE,
     FROM_REPO,
     MERGED,
     NEW,
     SAME,
-    DotfilesRepo,
-    make_plan,
-    record_matching_files,
-    sync_dotfiles,
 )
+from shallow_backup.sync.plan import make_plan
 
 CONFIG = ".config/shallow-backup.json"
 LINES = "".join(f"line {i}\n" for i in range(20))
@@ -113,9 +125,10 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_EDITOR", "true")
     env = Env(tmp_path)
     env.init()
-    monkeypatch.setattr(sync, "get_config", env.config)
-    monkeypatch.setattr(sync, "config_repo_path", lambda: CONFIG)
-    monkeypatch.setattr(sync, "install_trufflehog_git_hook", lambda repo: None)
+    for module in (command, record):
+        monkeypatch.setattr(module, "get_config", env.config)
+        monkeypatch.setattr(module, "config_repo_path", lambda: CONFIG)
+    monkeypatch.setattr(apply, "install_trufflehog_git_hook", lambda repo: None)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
     return env
 
@@ -138,11 +151,14 @@ def answers(monkeypatch):
             if item.path not in given["new"]:
                 item.merged = None
 
-    monkeypatch.setattr(sync, "choose", choose)
-    monkeypatch.setattr(sync, "choose_new_files", choose_new_files)
-    monkeypatch.setattr(
-        sync, "prompt_yes_no", lambda *args, **kwargs: given["yes_no"].pop(0)
-    )
+    def prompt_yes_no(*args, **kwargs):
+        return given["yes_no"].pop(0)
+
+    for module in (prompts, ai_review):
+        monkeypatch.setattr(module, "choose", choose)
+    monkeypatch.setattr(command, "choose_new_files", choose_new_files)
+    for module in (prompts, ai_review, apply, command):
+        monkeypatch.setattr(module, "prompt_yes_no", prompt_yes_no)
     return given
 
 
@@ -227,7 +243,7 @@ def test_sync_outdated_machine(env, answers):
     assert env.kinds() == {".nvim/session": NEW}
     assert env.installed(".nvim/session") == "shell history\n"
     # The versions from before the sync can be recovered.
-    assert env.git("show", f"{sync.PRE_SYNC_REF}:.nvim/lock.json") == "laptop"
+    assert env.git("show", f"{PRE_SYNC_REF}:.nvim/lock.json") == "laptop"
     assert env.git("status", "--porcelain") == ""
 
 
@@ -270,7 +286,7 @@ def test_failed_commit_restores_the_repo(env, answers):
     assert env.sync() == 1
     assert env.git("rev-parse", "HEAD") == before
     assert env.git("status", "--porcelain") == ""
-    assert env.git("show", f"{sync.FAILED_MERGE_REF}:.a") == "2"
+    assert env.git("show", f"{FAILED_MERGE_REF}:.a") == "2"
     # The change is still seen as this machine's.
     assert env.kinds() == {".a": FROM_MACHINE}
 
@@ -372,7 +388,7 @@ def test_record_does_not_store_files_that_are_not_in_the_repo(env, gitignore):
     before = env.git("cat-file", "--batch-all-objects", "--batch-check")
 
     env.record()
-    synced = env.git("ls-tree", "-r", "--name-only", sync.SYNCED_REF).splitlines()
+    synced = env.git("ls-tree", "-r", "--name-only", SYNCED_REF).splitlines()
     assert synced == [CONFIG, ".zshrc"]
     after = env.git("cat-file", "--batch-all-objects", "--batch-check")
     added = set(after.splitlines()) - set(before.splitlines())
@@ -538,4 +554,4 @@ def test_conditions_of_this_machine_run_without_asking(env, answers, tmp_path, c
 
 
 def test_control_characters_cannot_hide_a_command():
-    assert sync.printable("evil\r\x1b[2Ktrue") == "evil\\r\\x1b[2Ktrue"
+    assert printable("evil\r\x1b[2Ktrue") == "evil\\r\\x1b[2Ktrue"

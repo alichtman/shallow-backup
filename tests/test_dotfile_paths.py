@@ -366,3 +366,22 @@ def test_backup_to_a_relative_path(sandbox, dots, monkeypatch):
     monkeypatch.chdir(dots.parent)
     backup_dotfiles("dotfiles/", home_path=str(sandbox.home), skip=True)
     assert (dots / ".zshrc").read_text() == "zsh"
+
+
+@pytest.mark.parametrize("entry", ["tool", "tool/"])
+def test_reinstall_does_not_copy_a_file_into_a_directory(sandbox, dots, capsys, entry):
+    sandbox.write_config(dotfiles={entry: {}, ".zshrc": {}})
+    (dots / "tool").write_text("repo")
+    (dots / ".zshrc").write_text("repo")
+    installed = sandbox.home / "tool"
+    installed.mkdir()
+    (installed / "tool").write_text("mine")
+
+    reinstall_dotfiles(str(dots) + "/", home_path=str(sandbox.home))
+    assert [file.name for file in installed.iterdir()] == ["tool"]
+    assert (installed / "tool").read_text() == "mine"
+    output = capsys.readouterr().out
+    assert "is a directory" in output
+    assert "require manual resolution" in output
+    # The other files are still reinstalled
+    assert (sandbox.home / ".zshrc").read_text() == "repo"
