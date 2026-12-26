@@ -658,6 +658,36 @@ def config_repo_path() -> str:
     return to_repo_path(strip_home(get_config_path()))
 
 
+def last_synced_config(dotfiles_path: str) -> dict:
+    """The config in the repo when this machine last used it, or {} if there's no record."""
+    try:
+        repo = DotfilesRepo(dotfiles_path)
+        file = repo.synced_tree().get(config_repo_path())
+        return json.loads(repo.read(file)) if file else {}
+    except (SyncError, OSError, json.JSONDecodeError):
+        return {}
+
+
+def record_repo_config(dotfiles_path: str) -> None:
+    """
+    Remember the repo's config as the last synced one. Call this after merging it into this
+    machine's, which is still different. If it has changes that aren't committed, there's no
+    version to remember. An older one would be wrong, so remove it.
+    """
+    path = config_repo_path()
+    try:
+        repo = DotfilesRepo(dotfiles_path)
+        synced = repo.synced_tree()
+        synced.pop(path, None)
+        committed = repo.dotfiles_tree("HEAD").get(path)
+        [oid] = repo.store_files([os.path.join(dotfiles_path, path)])
+        if committed and committed.oid == oid:
+            synced[path] = committed
+        record_sync(repo, synced)
+    except (SyncError, OSError) as err:
+        print_yellow_bold(Messages.SYNC_NOT_RECORDED.format(error=err))
+
+
 def record_matching_files(
     dotfiles_path: str, home: str = os.path.expanduser("~")
 ) -> None:

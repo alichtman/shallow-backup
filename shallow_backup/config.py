@@ -96,14 +96,16 @@ def get_config() -> dict:
     return config
 
 
-def write_config(config) -> None:
+def write_config(config, formatting_from: str | None = None) -> None:
     """
     Write to config file, keeping the formatting of the existing one.
+    :param formatting_from: Use the formatting of this file instead.
     """
     config_path = get_config_path()
+    formatting_from = formatting_from or config_path
     existing = ""
-    if path.exists(config_path):
-        with open(config_path) as file:
+    if path.exists(formatting_from):
+        with open(formatting_from) as file:
             existing = file.read()
     indent = re.search(r"^([ \t]+)\S", existing, re.MULTILINE)
     text = json.dumps(
