@@ -512,8 +512,14 @@ def test_reinstall_keeps_the_dotfiles_that_are_not_in_the_repo(
 
 
 def test_interrupted_restore_keeps_the_choice(
-    sandbox, machine_with_config, answer, monkeypatch
+    sandbox, machine_with_config, repo_config, answer, monkeypatch
 ):
+    # The config is the first file, so it's before the interruption
+    repo_config(
+        lambda config: config.update(
+            dotfiles={str(sandbox.config_path): {}, ".zshrc": {}}
+        )
+    )
     copy = reinstall_module.copy
 
     def fail(source, dest):
