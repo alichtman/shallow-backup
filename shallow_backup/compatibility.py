@@ -25,7 +25,7 @@ def get_config_paths():
             get_home(), "Library/Application Support/Code/User/settings.json"
         )
         vscode_path_2 = os.path.join(
-            get_home(), "Library/Application Support/Code/User/Snippets"
+            get_home(), "Library/Application Support/Code/User/snippets"
         )
         vscode_path_3 = os.path.join(
             get_home(), "Library/Application Support/Code/User/keybindings.json"
@@ -46,7 +46,7 @@ def get_config_paths():
         sublime2_path = os.path.join(get_home(), ".config/sublime-text-2")
         sublime3_path = os.path.join(get_home(), ".config/sublime-text-3")
         vscode_path_1 = os.path.join(get_home(), ".config/Code/User/settings.json")
-        vscode_path_2 = os.path.join(get_home(), ".config/Code/User/Snippets")
+        vscode_path_2 = os.path.join(get_home(), ".config/Code/User/snippets")
         vscode_path_3 = os.path.join(get_home(), ".config/Code/User/keybindings.json")
         return {
             # TODO: Double check these paths. Not sure these are right.

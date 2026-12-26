@@ -64,3 +64,18 @@ def test_write_config_keeps_the_formatting(tmp_path, monkeypatch):
     config.write_text('{\n  "a": 1\n}\n')
     write_config({"a": 1, "b": 2})
     assert config.read_text() == '{\n  "a": 1,\n  "b": 2\n}\n'
+
+
+def test_vscode_snippets_default_path_uses_lowercase(monkeypatch):
+    from shallow_backup.compatibility import get_config_paths
+
+    monkeypatch.setattr("shallow_backup.compatibility.get_home", lambda: "/home/user")
+    for os_name, expected in (
+        ("darwin", "/home/user/Library/Application Support/Code/User/snippets"),
+        ("linux", "/home/user/.config/Code/User/snippets"),
+    ):
+        monkeypatch.setattr(
+            "shallow_backup.compatibility.get_os_name", lambda name=os_name: name
+        )
+        paths = get_config_paths()
+        assert paths[expected] == "vscode/Snippets"
