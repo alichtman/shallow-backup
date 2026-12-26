@@ -41,4 +41,4 @@ jobs:
       - name: Back up, uninstall and reinstall real packages
         run: uv run --locked pytest tests/test_packages_e2e.py -v
         env:
-          SHALLOW_BACKUP_E2E: brew gem cargo npm pip pip3
+          SHALLOW_BACKUP_E2E: brew gem cargo npm pip pip3 ${{ runner.os == 'Linux' && 'snap' || '' }}

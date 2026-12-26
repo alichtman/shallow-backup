@@ -128,7 +128,7 @@ Tests live in `tests/`. They use temp directories under `~/SHALLOW-BACKUP-TEST-D
 <backup_path>/
 ├── dotfiles/       # Home-relative and absolute-path dotfiles
 ├── configs/        # App configs (VSCode, Sublime, Terminal.app)
-├── packages/       # Package lists (brew, pip, npm, cargo, gem, etc.)
+├── packages/       # Package lists (brew, pip, npm, cargo, gem, snap, etc.)
 └── fonts/          # .ttf and .otf files
 ```
 

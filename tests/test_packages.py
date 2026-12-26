@@ -9,7 +9,7 @@ from colorama import Fore
 from shallow_backup.backup import backup_packages
 from shallow_backup.reinstall import reinstall_packages
 
-MANAGERS = ["brew", "gem", "cargo", "pip", "pip3", "npm", "code", "port"]
+MANAGERS = ["brew", "gem", "cargo", "pip", "pip3", "npm", "code", "snap", "port"]
 
 
 @pytest.fixture
@@ -18,6 +18,7 @@ def packages(sandbox):
     for manager in MANAGERS:
         sandbox.stub(manager)
     sandbox.stub("npm", json.dumps({"dependencies": {}}))
+    sandbox.stub("sudo")
     path = sandbox.backup / "packages"
     path.mkdir()
     return path
@@ -48,9 +49,45 @@ def test_backup_writes_package_lists(sandbox, packages):
     assert not (packages / "npm_temp_list.json").exists()
 
 
+SNAP_LIST = """\
+Name             Version      Rev    Tracking         Publisher      Notes
+bare             1.0          5      latest/stable    canonical**    base
+beta-app         2.1          12     latest/beta/…    someone        devmode
+code             1.96.2       177    latest/stable    vscode**       classic
+core22           20241119     1722   latest/stable    canonical**    base
+core             16-2.61.4    17200  latest/stable    canonical**    core
+firefox          133.0.3-1    5437   latest/stable/…  mozilla**      -
+go               1.23.4       10748  1.23/stable      canonical**    disabled,classic,held
+local-app        0.1          x1     -                -              devmode
+no-channel       -            3      -                someone        jailmode
+pc-kernel        6.8.0        1938   24/stable        canonical**    kernel
+snapd            2.66.1       23258  latest/stable    canonical**    snapd
+"""
+
+
+def test_backup_converts_snap_list_to_install_arguments(sandbox, packages):
+    sandbox.stub("snap", SNAP_LIST)
+
+    backup_packages(str(packages), skip=True)
+
+    assert (packages / "snap_list.txt").read_text().splitlines() == [
+        "beta-app --channel=latest/beta --devmode",
+        "code --channel=latest/stable --classic",
+        "firefox --channel=latest/stable",
+        "go --channel=1.23/stable --classic",
+        "no-channel --jailmode",
+    ]
+
+
+def test_backup_with_no_snaps(sandbox, packages):
+    sandbox.stub("snap", stderr="No snaps are installed yet.\n")
+    backup_packages(str(packages), skip=True)
+    assert (packages / "snap_list.txt").read_text() == ""
+
+
 def test_backup_runs_package_managers_in_parallel(packages, monkeypatch, capsys):
     """Each command waits for all the others to start, so running serially would fail."""
-    barrier = threading.Barrier(9, timeout=5)
+    barrier = threading.Barrier(10, timeout=5)
 
     def wait_for_the_others(_):
         barrier.wait()
@@ -61,7 +98,17 @@ def test_backup_runs_package_managers_in_parallel(packages, monkeypatch, capsys)
 
     # Output stays in a fixed order, whichever command finishes first
     output = capsys.readouterr().out
-    names = ["brew", "gem", "cargo", "pip", "pip3", "npm", "VSCode", "macports"]
+    names = [
+        "brew",
+        "gem",
+        "cargo",
+        "pip",
+        "pip3",
+        "npm",
+        "VSCode",
+        "snap",
+        "macports",
+    ]
     positions = [output.index(f"{Fore.YELLOW}{name}{Fore.BLUE}") for name in names]
     assert positions == sorted(positions)
 
@@ -96,7 +143,9 @@ def test_backup_dry_run_runs_nothing(sandbox, packages, capsys):
 
 
 @pytest.fixture
-def saved_packages(packages):
+def saved_packages(packages, monkeypatch):
+    # Snaps are only reinstalled on Linux
+    monkeypatch.setattr("shallow_backup.reinstall.get_os_name", lambda: "linux")
     for name, contents in {
         "brew": 'brew "git"\n',
         "gem": "rake --version 13.0.6\nrspec --version 3.12.0\n",
@@ -105,6 +154,7 @@ def saved_packages(packages):
         "pip3": "colorama==0.4\n",
         "npm": "eslint\nprettier\n",
         "vscode": "ext.one@1.0\next.two@2.0\n",
+        "snap": "code --channel=latest/stable --classic\nhello --channel=latest/edge\n",
         "macports": "git @2.0\n",
         "system_apps": "Safari.app\n",
     }.items():
@@ -112,7 +162,10 @@ def saved_packages(packages):
     return packages
 
 
-def test_reinstall_runs_each_package_manager(sandbox, saved_packages, capsys):
+def test_reinstall_runs_each_package_manager(
+    sandbox, saved_packages, monkeypatch, capsys
+):
+    monkeypatch.setattr("os.geteuid", lambda: 1000)
     reinstall_packages(str(saved_packages))
 
     assert sorted(sandbox.calls()) == sorted(
@@ -126,10 +179,49 @@ def test_reinstall_runs_each_package_manager(sandbox, saved_packages, capsys):
             "npm install -g eslint prettier",
             "code --install-extension ext.one@1.0",
             "code --install-extension ext.two@2.0",
+            "sudo snap install code --channel=latest/stable --classic",
+            "sudo snap install hello --channel=latest/edge",
         ]
     )
     output = capsys.readouterr().out
     assert "Macports reinstallation is not supported" in output
+    assert "may not have been reinstalled" not in output
+
+
+def test_reinstall_snaps_as_root_without_sudo(sandbox, saved_packages, monkeypatch):
+    monkeypatch.setattr("os.geteuid", lambda: 0)
+    reinstall_packages(str(saved_packages))
+    assert "snap install hello --channel=latest/edge" in sandbox.calls()
+    assert not any(call.startswith("sudo") for call in sandbox.calls())
+
+
+def test_reinstall_without_snap_never_asks_for_a_password(
+    saved_packages, monkeypatch, capsys
+):
+    monkeypatch.setattr("os.geteuid", lambda: 1000)
+    monkeypatch.setattr("shallow_backup.reinstall.which", lambda _: None)
+    monkeypatch.setattr("shallow_backup.reinstall.run_cmd", lambda _: None)
+
+    reinstall_packages(str(saved_packages))
+
+    summary = failure_summary(capsys)
+    # Reported once, not once per snap
+    assert summary.count("$ snap install") == 1
+    assert "sudo" not in summary
+
+
+def test_reinstall_skips_snaps_on_other_systems(
+    sandbox, saved_packages, monkeypatch, capsys
+):
+    """Like when a backup from Ubuntu is reinstalled on a Mac."""
+    monkeypatch.setattr("shallow_backup.reinstall.get_os_name", lambda: "darwin")
+
+    reinstall_packages(str(saved_packages))
+
+    assert not any("snap" in call.split() for call in sandbox.calls())
+    assert "npm install -g eslint prettier" in sandbox.calls()
+    output = capsys.readouterr().out
+    assert "Skipping snaps" in output
     assert "may not have been reinstalled" not in output
 
 
@@ -180,13 +272,13 @@ def test_reinstall_reports_missing_package_managers(
     reinstall_packages(str(saved_packages))
     summary = failure_summary(capsys)
     # Reported once per package manager, not once per package
-    assert summary.count("Command not found") == 7
+    assert summary.count("Command not found") == 8
     assert "ext.one" in summary
     assert "ext.two" not in summary
 
 
 def test_reinstall_order(saved_packages, monkeypatch):
-    """brew runs first and alone, pip and pip3 take turns, and the rest overlap."""
+    """brew and snap run first, pip and pip3 take turns, and the rest overlap."""
     barrier = threading.Barrier(5, timeout=5)
     events = []
 
@@ -202,7 +294,8 @@ def test_reinstall_order(saved_packages, monkeypatch):
     monkeypatch.setattr("shallow_backup.reinstall.run_cmd", fake_run_cmd)
     reinstall_packages(str(saved_packages))
 
-    assert events[:2] == [("start", "brew"), ("end", "brew")]
+    # Nothing else starts until both are done
+    assert {manager for _, manager in events[:4]} == {"brew", "snap"}
     assert events.index(("end", "pip")) < events.index(("start", "pip3"))
     assert {manager for _, manager in events} == set(MANAGERS) - {"port"}
 

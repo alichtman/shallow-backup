@@ -2,11 +2,11 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shlex import quote
-from shutil import SameFileError, copy, copyfile, copytree
+from shutil import SameFileError, copy, copyfile, copytree, which
 
 from colorama import Fore
 
-from .compatibility import get_fonts_dir
+from .compatibility import get_fonts_dir, get_os_name
 from .config import ConfigKeys, get_config
 from .messages import Messages
 from .printing import (
@@ -205,7 +205,17 @@ def print_reinstall_failures(
 
 def find_package_managers(packages_path: str) -> set[str]:
     """Figure out which install lists they have saved."""
-    supported = {"gem", "cargo", "npm", "pip", "pip3", "brew", "vscode", "macports"}
+    supported = {
+        "gem",
+        "cargo",
+        "npm",
+        "pip",
+        "pip3",
+        "brew",
+        "vscode",
+        "snap",
+        "macports",
+    }
     return {file.split("_")[0] for file in os.listdir(packages_path)} & supported
 
 
@@ -220,6 +230,10 @@ def get_install_commands(pm: str, packages_path: str) -> list[str]:
         return [f"{pm} install -r {quote(package_list)}"]
     # Install one package at a time, so that errors can be matched to packages
     install = "code --install-extension" if pm == "vscode" else f"{pm} install"
+    # snap can't ask for a password itself, because its stdin isn't a terminal. Don't ask
+    # for one if snap isn't on this computer.
+    if pm == "snap" and os.geteuid() != 0 and which("snap"):
+        install = f"sudo {install}"
     with open(package_list, "r") as file:
         return [f"{install} {package.strip()}" for package in file if package.strip()]
 
@@ -262,16 +276,19 @@ def reinstall_packages(
 
     if "macports" in package_mgrs:
         print_red_bold(Messages.MACPORTS_NOT_SUPPORTED)
+    if "snap" in package_mgrs and get_os_name() != "linux":
+        print_yellow(Messages.SNAPS_ONLY_ON_LINUX)
+        package_mgrs.remove("snap")
     commands = {
         pm: get_install_commands(pm, packages_path)
         for pm in package_mgrs - {"macports"}
     }
 
-    # brew goes first, by itself, because it can install or upgrade the tools and
-    # languages that the other package managers need. The rest don't conflict, except
-    # for pip and pip3, which often share an environment.
+    # brew and snap go first, because they can install or upgrade the tools and languages
+    # that the other package managers need. The rest don't conflict, except for pip and
+    # pip3, which often share an environment.
     stages = [
-        [["brew"]],
+        [["brew"], ["snap"]],
         [["gem"], ["cargo"], ["npm"], ["vscode"], ["pip", "pip3"]],
     ]
     failures = []

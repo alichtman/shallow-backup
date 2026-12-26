@@ -64,6 +64,12 @@ PACKAGES = {
         "pip3 show toml",
         "toml==0.10.1",
     ),
+    "snap": (
+        "sudo snap install hello-world",
+        "sudo snap remove --purge hello-world",
+        "snap list hello-world",
+        "hello-world --channel=latest/stable",
+    ),
 }
 
 # Versions and packages that don't exist
@@ -74,6 +80,7 @@ BROKEN = {
     "npm": "semver@999.0.0",
     "pip": "iniconfig==999.0.0",
     "pip3": "toml==999.0.0",
+    "snap": "shallow-backup-no-such-snap",
 }
 
 
@@ -98,7 +105,7 @@ def shallow_backup(*args):
 
 @pytest.fixture
 def package_managers(monkeypatch, request):
-    """Point every package manager but brew at a temporary directory."""
+    """Point every package manager but brew and snap at a temporary directory."""
     # sandbox changes $HOME, which is where rustup looks for toolchains
     rustup_home = os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup"))
     sandbox = request.getfixturevalue("sandbox")
