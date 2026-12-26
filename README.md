@@ -249,7 +249,7 @@ An automatic backup includes everything that `--backup-all` does. It commits wit
 - Pushing has to work without a password or passphrase. Cron doesn't use your `ssh-agent`.
 - If your commits are signed, signing has to work without a passphrase too.
 - On macOS, cron may need Full Disk Access to read some files. Add `/usr/sbin/cron` in System Settings > Privacy & Security. Backups are skipped while the computer is asleep.
-- Cron mails you the output, if your computer has a mail server. To check a backup yourself, run `$ shallow-backup --auto-backup`.
+- The output is added to `$XDG_STATE_HOME/shallow-backup/auto-backup.log`, or `~/.local/state/shallow-backup/auto-backup.log`. Once it's bigger than 1 MB, only the newest half is kept. If a backup fails, cron also mails you, if your computer has a mail server. To check a backup yourself, run `$ shallow-backup --auto-backup`.
 
 #### Combine this computer's dotfiles with your repo
 

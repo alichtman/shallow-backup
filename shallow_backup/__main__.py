@@ -6,7 +6,7 @@ import git
 from colorama import Fore
 
 from .ai import TOOLS
-from .auto_backup import prepare_auto_backup, update_schedule
+from .auto_backup import prepare_auto_backup, start_log_entry, update_schedule
 from .backup import (
     backup_all,
     backup_configs,
@@ -459,6 +459,9 @@ def cli(
 
     Written by Aaron Lichtman (@alichtman).
     """
+    if auto_backup:
+        start_log_entry()
+
     safe_create_config()
     check_if_config_upgrade_needed()
     check_insecure_config_permissions()

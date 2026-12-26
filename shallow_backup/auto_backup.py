@@ -6,6 +6,8 @@ the cron job that runs it. Both use auto-backups in the config.
 import os
 import subprocess
 import sys
+from datetime import datetime
+from pathlib import Path
 from shlex import quote
 from shutil import which
 from typing import NamedTuple
@@ -44,14 +46,13 @@ PROGRAMS = (
     "code",
     "port",
 )
+# When the log gets bigger than this, only the last half of it is kept
+MAX_LOG_SIZE = 1_000_000
 SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
 # Cron doesn't have the variables from the user's shell. These are where shallow-backup, and
 # the programs that it runs, look for their files.
 VARIABLES = (
     "SHALLOW_BACKUP_CONFIG_DIR",
-    "XDG_CONFIG_HOME",
-    "XDG_DATA_HOME",
-    "XDG_CACHE_HOME",
     # To sign commits
     "GNUPGHOME",
     "GIT_CONFIG_GLOBAL",
@@ -60,6 +61,13 @@ VARIABLES = (
     "GEM_HOME",
     "NPM_CONFIG_USERCONFIG",
 )
+# These are only needed if they aren't the default. The command shouldn't get too long.
+XDG_DEFAULTS = {
+    "XDG_CONFIG_HOME": "~/.config",
+    "XDG_DATA_HOME": "~/.local/share",
+    "XDG_CACHE_HOME": "~/.cache",
+    "XDG_STATE_HOME": "~/.local/state",
+}
 
 
 class AutoBackupError(Exception):
@@ -101,6 +109,33 @@ def get_settings(config: dict) -> Settings | None:
     return Settings(interval, push)
 
 
+# Log
+
+
+def log_path() -> Path:
+    """Where the cron job writes its output."""
+    state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
+        "~/.local/state"
+    )
+    return Path(state_home, "shallow-backup", "auto-backup.log")
+
+
+def start_log_entry() -> None:
+    """Print when the backup started, and keep the log from growing forever."""
+    # Otherwise, the output of git and other programs is logged before ours
+    sys.stdout.reconfigure(line_buffering=True)
+    log = log_path()
+    try:
+        if log.stat().st_size > MAX_LOG_SIZE:
+            _, _, end = log.read_bytes()[-MAX_LOG_SIZE // 2 :].partition(b"\n")
+            # In place, because the cron job has it open
+            log.write_bytes(end)
+    except OSError:
+        pass  # There's no log, or it can't be changed. Back up anyway.
+    now = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+    print_blue_bold(Messages.AUTO_BACKUP_STARTED.format(time=now))
+
+
 # Schedule
 
 
@@ -118,6 +153,11 @@ def cron_line(interval: str) -> str:
     """The line in the crontab that runs --auto-backup."""
     variables = {"PATH": cron_path()}
     variables.update((v, os.environ[v]) for v in VARIABLES if os.getenv(v))
+    variables.update(
+        (name, os.environ[name])
+        for name, default in XDG_DEFAULTS.items()
+        if os.getenv(name) not in (None, "", os.path.expanduser(default))
+    )
     executable = which("shallow-backup")
     program = (
         quote(os.path.abspath(executable))
@@ -125,8 +165,14 @@ def cron_line(interval: str) -> str:
         else f"{quote(sys.executable)} -m shallow_backup"
     )
     assignments = [f"{name}={quote(value)}" for name, value in variables.items()]
-    # Cron turns % into a newline
-    command = " ".join([*assignments, program, "--auto-backup"]).replace("%", r"\%")
+    log = log_path()
+    backup = " ".join([*assignments, program, "--auto-backup"])
+    # In a variable, because the path can be long. Cron mails the output of echo, if the
+    # computer has a mail server.
+    command = (
+        f'D={quote(str(log.parent))}; mkdir -p "$D"; {backup} >> "$D/{log.name}" 2>&1 '
+        f'|| echo "{Messages.AUTO_BACKUP_FAILED} $D/{log.name}"'
+    ).replace("%", r"\%")  # Cron turns % into a newline
     if "\n" in command or len(command.encode()) > MAX_CRON_COMMAND_LENGTH:
         raise AutoBackupError(Messages.CRON_COMMAND_INVALID.format(command=command))
     return f"{interval} {command} {CRON_MARKER}"
@@ -213,6 +259,7 @@ def update_schedule(dry_run: bool = False) -> int:
         return 1
     if new_line:
         print_path_blue(Messages.SCHEDULED, new_line)
+        print_path_blue(Messages.AUTO_BACKUP_LOG, str(log_path()))
         if sys.platform == "darwin":
             print_yellow_bold(Messages.SCHEDULE_MACOS_NOTE)
     else:

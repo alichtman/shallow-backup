@@ -269,6 +269,9 @@ class Messages:
         "ERROR: Not backing up, because auto-backups isn't in the config.\n"
         "If it's still scheduled, run --update-schedule to remove it."
     )
+    AUTO_BACKUP_STARTED = "\nAutomatic backup started at {time}"
+    AUTO_BACKUP_FAILED = "Automatic backup failed. See"
+    AUTO_BACKUP_LOG = "The output of each backup is added to:"
     AUTO_BACKUP_NO_REPO = (
         "ERROR: There's no backup in {path} yet. Make the first one yourself, so that "
         "you can check what's in it."

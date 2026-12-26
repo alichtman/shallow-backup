@@ -6,7 +6,14 @@ from importlib import import_module
 import pytest
 from click.testing import CliRunner
 
-from shallow_backup.auto_backup import MAX_CRON_COMMAND_LENGTH, cron_path
+from shallow_backup.auto_backup import (
+    MAX_CRON_COMMAND_LENGTH,
+    MAX_LOG_SIZE,
+    VARIABLES,
+    XDG_DEFAULTS,
+    cron_path,
+    log_path,
+)
 
 main = import_module("shallow_backup.__main__")
 
@@ -31,8 +38,11 @@ def configure(sandbox, **config):
 
 
 @pytest.fixture(autouse=True)
-def crontab(sandbox):
+def crontab(sandbox, monkeypatch):
     """A fake crontab command, so that these tests can't change the real one."""
+    for name in (*VARIABLES, *XDG_DEFAULTS):
+        if name != "GIT_CONFIG_GLOBAL":  # Set by the sandbox
+            monkeypatch.delenv(name, raising=False)
     file = sandbox.root / "crontab.txt"
     script = sandbox.bin / "crontab"
     script.write_text(
@@ -55,14 +65,15 @@ def test_schedule_keeps_the_rest_of_the_crontab(sandbox, crontab):
     run("--update-schedule")
     before, line = crontab.read_text().rstrip("\n").rsplit("\n", 1)
     assert before == OTHER_JOBS
-    assert line.startswith("0 9 * * mon-fri PATH=")
-    assert line.endswith(f"{sandbox.bin}/shallow-backup --auto-backup # shallow-backup")
+    assert line.startswith("0 9 * * mon-fri D=")
+    assert f" {sandbox.bin}/shallow-backup --auto-backup >> " in line
+    assert line.endswith(" # shallow-backup")
 
     assert "already matches" in run("--update-schedule")
 
     configure(sandbox, **{"auto-backups": {"interval": "@daily"}})
     run("--update-schedule")
-    assert crontab.read_text().startswith(OTHER_JOBS + "\n@daily PATH=")
+    assert crontab.read_text().startswith(OTHER_JOBS + "\n@daily D=")
     assert crontab.read_text().count("--auto-backup") == 1
 
     configure(sandbox, **{"auto-backups": {}})
@@ -79,35 +90,75 @@ def test_schedule_without_a_crontab(sandbox, crontab):
     assert crontab.read_text().count("\n") == 1
 
 
-def test_the_scheduled_command_runs(sandbox, crontab, monkeypatch):
-    """With the few variables that cron sets, and a % in a path."""
-    monkeypatch.setenv("XDG_DATA_HOME", "/a 100%/b")
-    script = sandbox.bin / "shallow-backup"
-    script.write_text('#!/bin/sh\necho "$XDG_DATA_HOME|$1|$(command -v trufflehog)"\n')
-    sandbox.stub("trufflehog")
-    configure(sandbox, **{"auto-backups": {"interval": "@daily"}})
-    run("--update-schedule")
+def run_scheduled_command(crontab):
+    """With the few variables that cron sets. Returns what cron would mail."""
     command = crontab.read_text().removeprefix("@daily ").replace(r"\%", "%")
-    result = subprocess.run(
+    return subprocess.run(
         ["/bin/sh", "-c", command],
         env={"PATH": "/usr/bin:/bin"},
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
+    ).stdout
+
+
+def test_the_scheduled_command_runs(sandbox, crontab, monkeypatch):
+    """With a space and a % in the paths."""
+    monkeypatch.setenv("XDG_DATA_HOME", "/a 100%/b")
+    monkeypatch.setenv("XDG_STATE_HOME", str(sandbox.root / "50% state"))
+    script = sandbox.bin / "shallow-backup"
+    script.write_text(
+        '#!/bin/sh\necho "$XDG_DATA_HOME|$1|$(command -v trufflehog)"\necho error >&2\n'
     )
-    assert result.stdout == f"/a 100%/b|--auto-backup|{sandbox.bin}/trufflehog\n"
+    sandbox.stub("trufflehog")
+    configure(sandbox, **{"auto-backups": {"interval": "@daily"}})
+    run("--update-schedule")
+    log = sandbox.root / "50% state" / "shallow-backup" / "auto-backup.log"
+    entry = f"/a 100%/b|--auto-backup|{sandbox.bin}/trufflehog\nerror\n"
+    for runs in (1, 2):
+        assert run_scheduled_command(crontab) == ""
+        assert log.read_text() == entry * runs
+
+    script.unlink()
+    assert str(log) in run_scheduled_command(crontab)
+    assert "shallow-backup" in log.read_text().removeprefix(entry * 2)
+
+
+def test_log_does_not_grow_forever(sandbox, monkeypatch):
+    log = log_path()
+    assert log.is_relative_to(sandbox.home)
+    log.parent.mkdir(parents=True)
+    line = "x" * 99 + "\n"
+    log.write_text(line * (MAX_LOG_SIZE // 100))
+    run("--auto-backup", exit_code=1)
+    assert log.stat().st_size == MAX_LOG_SIZE
+    with log.open("a") as file:
+        file.write("last\n")
+    run("--auto-backup", exit_code=1)
+    assert log.stat().st_size <= MAX_LOG_SIZE // 2
+    assert set(log.read_text().splitlines()) == {"x" * 99, "last"}
+
+    # Even if every backup fails right away
+    log.write_text(line * (MAX_LOG_SIZE // 50))
+    sandbox.config_path.write_text("{")
+    run("--auto-backup", exit_code=1)
+    assert log.stat().st_size <= MAX_LOG_SIZE // 2
 
 
 def test_schedule_includes_variables_that_programs_need(sandbox, crontab, monkeypatch):
     monkeypatch.setenv("GNUPGHOME", "/keys")
     monkeypatch.delenv("CARGO_HOME", raising=False)
     monkeypatch.setenv("SECRET_TOKEN", "secret")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(sandbox.home / ".config"))
+    monkeypatch.setenv("XDG_CACHE_HOME", "/cache")
     configure(sandbox, **{"auto-backups": {"interval": "@daily"}})
     run("--update-schedule")
     line = crontab.read_text()
     assert " GNUPGHOME=/keys " in line
     assert "CARGO_HOME" not in line
     assert "SECRET_TOKEN" not in line
+    assert " XDG_CACHE_HOME=/cache " in line
+    assert "XDG_CONFIG_HOME" not in line  # It's the default
 
 
 def test_cron_path_leaves_out_unneeded_directories(sandbox, monkeypatch):
