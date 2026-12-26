@@ -300,6 +300,13 @@ def keep_dotfiles_prompt() -> bool | None:
     return {keep: True, only_repo: False}.get(answers["choice"]) if answers else None
 
 
+DOTFILES_DESCRIPTIONS = {
+    " Back up dotfiles": Messages.DESCRIBE_BACK_UP,
+    " Sync dotfiles": Messages.DESCRIBE_SYNC,
+    " Reinstall dotfiles": Messages.DESCRIBE_REINSTALL,
+}
+
+
 def action_prompt(
     choices: list[str], descriptions: dict[str, str] | None = None
 ) -> str:
@@ -334,6 +341,7 @@ def main_menu_prompt():
             " Back up dotfiles",
             " Back up fonts",
             " Back up packages",
+            " Sync dotfiles",
             " Reinstall all",
             " Reinstall configs",
             " Reinstall dotfiles",
@@ -345,7 +353,12 @@ def main_menu_prompt():
             " Edit config",
             " Move backup",
             " Destroy backup",
-        ]
+        ],
+        descriptions={
+            " Back up all": Messages.DESCRIBE_BACK_UP_ALL,
+            " Reinstall all": Messages.DESCRIBE_REINSTALL_ALL,
+            **DOTFILES_DESCRIPTIONS,
+        },
     )
 
 
@@ -361,9 +374,5 @@ def dotfiles_menu_prompt():
             " Change what to manage",
             " Edit config",
         ],
-        descriptions={
-            " Back up dotfiles": Messages.DESCRIBE_BACK_UP,
-            " Sync dotfiles": Messages.DESCRIBE_SYNC,
-            " Reinstall dotfiles": Messages.DESCRIBE_REINSTALL,
-        },
+        descriptions=DOTFILES_DESCRIPTIONS,
     )

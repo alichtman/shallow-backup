@@ -68,7 +68,8 @@ class Messages:
     )
 
     # Prompts
-    CURRENT_BACKUP_PATH = "Current shallow-backup path:"
+    MODE_DOTFILES = "Managing just your dotfiles, in:"
+    MODE_EVERYTHING = "Managing a full backup, in:"
     ENTER_BACKUP_PATH = "Move it to (leave empty to cancel):"
     NO_BACKUP_TO_MOVE = "ERROR: There is no backup in {path}"
     NOT_MOVING_HOME = (
@@ -80,7 +81,6 @@ class Messages:
     MOVE_FAILED = "ERROR: Couldn't move the backup: {error}\nThe config wasn't changed."
     MOVED_BACKUP = "Moved the backup to:"
     CONFLICTING_FLAGS = "{flags} can't be used together."
-    ALL_IS_ONLY_DOTFILES = "shallow-backup only manages the dotfiles in:"
     PUBLIC_REMOTE_WARNING = (
         "WARNING: If you back up to a public remote, make sure no sensitive files "
         "are included by modifying the .gitignore."
@@ -119,6 +119,8 @@ class Messages:
     )
     CHOOSE_LOCATION = "Which of your two backup locations should be used?"
     # In the menu, so keep them short
+    DESCRIBE_BACK_UP_ALL = "computer -> repo   Save everything"
+    DESCRIBE_REINSTALL_ALL = "repo -> computer   Install everything"
     DESCRIBE_BACK_UP = "computer -> repo   Save this computer's files"
     DESCRIBE_SYNC = "computer <-> repo  Merge changes from both"
     DESCRIBE_REINSTALL = "repo -> computer   Replace this computer's files"
