@@ -36,6 +36,55 @@ job_process = subprocess.Popen(
 print("service spawned with pid:", job_process.pid)
 """
 
+# Like the real one, it only knows the unit files that were there at the last daemon-reload, and
+# keeps "active", "stamp" (the time of the last run) and "failed" separately. A timer that starts
+# with a stamp could run a backup right away, so that makes "caught-up".
+FAKE_SYSTEMCTL = """#!/bin/sh
+cd "{root}/systemd" || exit 1
+echo "systemctl $*" >> "{root}/systemctl.log"
+if [ "$1" = --version ]; then echo "systemd $(/bin/cat version) (test)"; exit; fi
+if [ -f broken ]; then echo "Failed to connect to bus" >&2; exit 1; fi
+fail() {{ echo "$1" >&2; exit 1; }}
+if [ -f "fail-$2" ]; then /bin/rm "fail-$2"; fail "$2 refused"; fi
+units=$(/bin/cat directory 2>/dev/null || echo "$HOME/.config/systemd/user")
+timer=shallow-backup.timer
+wants=$units/timers.target.wants
+for unit in "$@"; do :; done
+case "$2" in
+show)
+	case "$*" in
+	*UnitPath*)
+		if [ -f unit-path ]; then /bin/cat unit-path
+		else echo "$units.control /run/user/1/systemd/transient $units /etc/systemd/user"; fi ;;
+	*NextElapse*) if [ -f active ]; then /bin/cat next; else echo; fi ;;
+	*)
+		if [ -f active ]; then echo ActiveState=active
+		elif [ -f timer-failed ]; then echo ActiveState=failed
+		else echo ActiveState=inactive; fi
+		if [ -L "$wants/$timer" ]; then echo UnitFileState=enabled; else echo UnitFileState=; fi ;;
+	esac ;;
+daemon-reload) /bin/rm -rf loaded; /bin/mkdir loaded; /bin/cp "$units"/shallow-backup.* loaded 2>/dev/null; : ;;
+enable)
+	[ -f "$units/$timer" ] || fail "Unit $unit does not exist"
+	/bin/mkdir -p "$wants"; /bin/ln -sf "$units/$timer" "$wants/$timer" ;;
+start)
+	[ -f "loaded/$unit" ] || fail "Unit $unit not found"
+	if [ "$unit" = "$timer" ]; then
+		[ -f loaded/shallow-backup.service ] || fail "unit to trigger not loaded"
+		[ -f stamp ] && : > caught-up
+		: > stamp; : > active
+	fi ;;
+stop) /bin/rm -f active ;;
+clean)
+	[ -f active ] || [ -f timer-failed ] && fail "Unit is not inactive"
+	[ -f "loaded/$unit" ] || fail "Unit $unit not loaded"
+	/bin/rm -f stamp ;;
+reset-failed)
+	if [ "$unit" = "$timer" ]; then /bin/rm -f timer-failed; else /bin/rm -f service-failed; fi ;;
+*) fail "Unknown command $2" ;;
+esac
+"""
+
 
 @pytest.fixture(autouse=True)
 def scheduler(tmp_path_factory, monkeypatch):
@@ -49,9 +98,14 @@ def scheduler(tmp_path_factory, monkeypatch):
     (root / "kickstart.py").write_text(
         FAKE_KICKSTART.format(loaded=str(root / "loaded"))
     )
+    systemd = root / "systemd"
+    systemd.mkdir()
+    (systemd / "version").write_text("259")
+    (systemd / "next").write_text("Mon 2027-01-04 09:00:00 UTC\n")
     scripts = {
         "launchctl": FAKE_LAUNCHCTL.format(root=root, python=sys.executable),
-        "systemctl": "#!/bin/sh\nexit 1\n",
+        "systemctl": FAKE_SYSTEMCTL.format(root=root),
+        "loginctl": f'#!/bin/sh\n/bin/cat "{root}/linger"\n',
         "osascript": f'#!/bin/sh\necho "$*" >> "{root}/notifications"\n',
         "notify-send": f'#!/bin/sh\necho "$*" >> "{root}/notifications"\n',
     }
@@ -68,6 +122,9 @@ def scheduler(tmp_path_factory, monkeypatch):
     yield SimpleNamespace(
         loaded=root / "loaded",
         refuse=root / "refuse",
+        systemd=systemd,
+        linger=root / "linger",
+        bin=bin_dir,
         job=lambda: plistlib.loads((root / "loaded").read_bytes()),
         # What was changed, and not only looked at
         changes=lambda: [
