@@ -333,6 +333,74 @@ def test_backup_deletes_removed_dotfiles(sandbox, dots, old_backup):
     assert not (dots / ".zshrc").exists()
 
 
+@pytest.mark.parametrize("replace_all", [True, False])
+def test_skipped_condition_keeps_old_copy(sandbox, dots, monkeypatch, replace_all):
+    (sandbox.home / ".zshrc").write_text("old")
+    sandbox.write_config(dotfiles={".zshrc": {}})
+    backup_dotfiles(
+        str(dots), home_path=str(sandbox.home), skip=True, replace_all=replace_all
+    )
+
+    (sandbox.home / ".zshrc").write_text("new")
+    sandbox.write_config(dotfiles={".zshrc": {"backup_condition": "false"}})
+    monkeypatch.setattr(utils, "run_cmd_return_bool", lambda command: False)
+    backup_dotfiles(
+        str(dots), home_path=str(sandbox.home), skip=True, replace_all=replace_all
+    )
+
+    assert (dots / ".zshrc").read_text() == "old"
+
+
+def test_skipped_absolute_path_keeps_old_copy(sandbox, dots, monkeypatch):
+    source = sandbox.root / "etc" / "zsh" / "zshrc"
+    source.parent.mkdir(parents=True)
+    source.write_text("linux")
+    sandbox.write_config(dotfiles={str(source): {}})
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+
+    sandbox.write_config(dotfiles={str(source): {"backup_condition": "false"}})
+    monkeypatch.setattr(utils, "run_cmd_return_bool", lambda command: False)
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+
+    assert (dots / f":{str(source)[1:]}").read_text() == "linux"
+
+
+def test_missing_dotfile_keeps_old_copy(sandbox, dots):
+    (sandbox.home / ".zshrc").write_text("zsh")
+    sandbox.write_config(dotfiles={".zshrc": {}})
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+
+    (sandbox.home / ".zshrc").unlink()
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+
+    assert (dots / ".zshrc").read_text() == "zsh"
+
+
+def test_skipped_folder_merges_with_older_backup(sandbox, dots, monkeypatch):
+    folder = sandbox.home / ".config"
+    folder.mkdir()
+    (folder / "old-only").write_text("old")
+    (folder / "tool").write_text("old tool")
+    sandbox.write_config(dotfiles={".config": {}})
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+
+    (folder / "old-only").unlink()
+    (folder / "tool").write_text("new tool")
+    (folder / "new-only").write_text("new")
+    sandbox.write_config(
+        dotfiles={
+            ".config": {"backup_condition": "false"},
+            ".config/tool": {},
+        }
+    )
+    monkeypatch.setattr(utils, "run_cmd_return_bool", lambda command: False)
+    backup_dotfiles(str(dots), home_path=str(sandbox.home), skip=True)
+
+    assert (dots / ".config" / "old-only").read_text() == "old"
+    assert (dots / ".config" / "tool").read_text() == "new tool"
+    assert not (dots / ".config" / "new-only").exists()
+
+
 def test_backup_of_read_only_folders_twice(sandbox, dots):
     folder = sandbox.home / ".plugins"
     (folder / "nested").mkdir(parents=True)
