@@ -544,6 +544,13 @@ def test_backs_up_without_asking(backup):
     assert git(backup.dotfiles_repo, "rev-list", "--count", "HEAD") == commits
 
 
+def test_nothing_to_back_up_is_a_success(backup, scheduler, monkeypatch):
+    monkeypatch.setenv(SCHEDULE_VARIABLE, "@daily")
+    assert "No changes to commit" in run("--auto-backup")
+    assert read_last_run().exit_code == 0
+    assert scheduler.notifications() == []
+
+
 def test_only_pushes_if_configured(backup):
     configure(backup, **{"auto-backups": {}})
     (backup.home / ".zshrc").write_text("2")
@@ -685,7 +692,7 @@ def test_hung_push_is_stopped(backup, scheduler, monkeypatch):
     started = time.monotonic()
     assert "Pushing" in run("--auto-backup", exit_code=1)
     assert time.monotonic() - started < 15
-    assert "took over an hour" in scheduler.notifications()[0]
+    assert "took over 15 minutes" in scheduler.notifications()[0]
     assert read_last_run().exit_code == 1
 
 

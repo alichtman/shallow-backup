@@ -43,7 +43,7 @@ from .sync.plan import make_plan
 # When the log gets bigger than this, only the last half of it is kept
 MAX_LOG_SIZE = 1_000_000
 # A scheduled backup that hangs would keep the lock, and nobody would be told about it
-RUN_LIMIT_SECONDS = 3600
+RUN_LIMIT_SECONDS = 15 * 60
 # Notifications only have room for a few lines
 MAX_REASON_LENGTH = 120
 SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
@@ -110,9 +110,6 @@ def start_log_entry(dry_run: bool = False) -> None:
     printed_errors.clear()
     # Otherwise, the output of git and other programs is logged before ours
     sys.stdout.reconfigure(line_buffering=True)
-    if _run_started and os.environ.get(SCHEDULE_VARIABLE):
-        signal.signal(signal.SIGALRM, stop_run)
-        signal.alarm(RUN_LIMIT_SECONDS)
     log = log_path()
     try:
         if not dry_run and log.stat().st_size > MAX_LOG_SIZE:
@@ -125,9 +122,16 @@ def start_log_entry(dry_run: bool = False) -> None:
     print_blue_bold(Messages.AUTO_BACKUP_STARTED.format(time=now))
 
 
-def stop_run(*_) -> None:
-    print_red_bold(Messages.AUTO_BACKUP_TOO_SLOW)
-    sys.exit(1)
+def limit_run_time() -> None:
+    """Stop a scheduled backup if it takes too long. Call this once it has the lock."""
+
+    def stop(*_):
+        print_red_bold(Messages.AUTO_BACKUP_TOO_SLOW)
+        sys.exit(1)
+
+    if os.environ.get(SCHEDULE_VARIABLE):
+        signal.signal(signal.SIGALRM, stop)
+        signal.alarm(RUN_LIMIT_SECONDS)
 
 
 @contextmanager

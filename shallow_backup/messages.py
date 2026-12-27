@@ -308,7 +308,7 @@ class Messages:
     AUTO_BACKUP_STARTED = "\nAutomatic backup started at {time}"
     AUTO_BACKUP_FAILED = "The automatic backup failed. See {path}"
     AUTO_BACKUP_TOO_SLOW = (
-        "ERROR: The backup was stopped, because it took over an hour."
+        "ERROR: The backup was stopped, because it took over 15 minutes."
     )
     AUTO_BACKUP_FAILED_TITLE = "Automatic backup failed"
     AUTO_BACKUP_FAILED_DETAILS = "{reason}\nDetails: shallow-backup --show-logs"

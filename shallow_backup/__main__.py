@@ -8,6 +8,7 @@ from colorama import Fore
 
 from .ai import TOOLS
 from .auto_backup import (
+    limit_run_time,
     prepare_auto_backup,
     remove_schedule,
     report_result,
@@ -702,6 +703,8 @@ def cli(
     changes_backup = has_cli_arg or restore_dots_from_repo or dots_repo
     if (changes_backup or destroy_backup) and not dry_run:
         acquire_lock(AUTO_BACKUP_LOCK_TIMEOUT_SECONDS if auto_backup else None)
+        if auto_backup:
+            limit_run_time()
 
     if restore_dots_from_repo:
         only_dotfiles_path = set_up_restore(dots_repo, restore_dots_from_repo, dry_run)
