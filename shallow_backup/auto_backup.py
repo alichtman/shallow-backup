@@ -1,18 +1,18 @@
 """
-Automatic backups: --auto-backup backs up without asking anything, and --update-schedule adds
-the cron job that runs it. Both use auto-backups in the config.
+Automatic backups: --auto-backup backs up without asking anything, and --update-schedule
+makes the operating system run it. Both use auto-backups in the config.
 """
 
 import os
+import platform
 import subprocess
 import sys
+import time
+from collections.abc import Callable
+from contextlib import contextmanager
 from datetime import datetime
-from pathlib import Path
-from shlex import quote
 from shutil import which
 from typing import NamedTuple
-
-from crontab import CronSlices
 
 from .ai import TOOLS
 from .config import ConfigKeys, config_repo_path, get_config, get_config_path
@@ -25,14 +25,20 @@ from .printing import (
     print_red_bold,
     print_yellow_bold,
 )
+from .schedule import (
+    SCHEDULE_VARIABLE,
+    AutoBackupError,
+    Job,
+    Scheduler,
+    get_scheduler,
+    parse_interval,
+)
+from .state import locked, log_path, read_last_run, release_lock, save_last_run
 from .sync.merge import CONFLICT, FROM_REPO, MERGED
 from .sync.plan import make_plan
+from .utils import contract_home
 
-# Ends the line in the crontab that belongs to shallow-backup
-CRON_MARKER = "# shallow-backup"
-# Some versions of cron silently cut off longer commands
-MAX_CRON_COMMAND_LENGTH = 990
-# Programs that a backup runs. Cron's own PATH doesn't have most of them.
+# Programs that a backup runs. A scheduler's own PATH doesn't have most of them.
 PROGRAMS = (
     "git",
     "trufflehog",
@@ -50,7 +56,7 @@ PROGRAMS = (
 # When the log gets bigger than this, only the last half of it is kept
 MAX_LOG_SIZE = 1_000_000
 SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
-# Cron doesn't have the variables from the user's shell. These are where shallow-backup, and
+# Schedulers don't have the variables from the user's shell. These are where shallow-backup, and
 # the programs that it runs, look for their files.
 VARIABLES = (
     "SHALLOW_BACKUP_CONFIG_DIR",
@@ -62,7 +68,7 @@ VARIABLES = (
     "GEM_HOME",
     "NPM_CONFIG_USERCONFIG",
 )
-# These are only needed if they aren't the default. The command shouldn't get too long.
+# These are only needed if they aren't the default
 XDG_DEFAULTS = {
     "XDG_CONFIG_HOME": "~/.config",
     "XDG_DATA_HOME": "~/.local/share",
@@ -71,23 +77,9 @@ XDG_DEFAULTS = {
 }
 
 
-class AutoBackupError(Exception):
-    """Automatic backups can't be scheduled or run. Nothing has been changed."""
-
-
 class Settings(NamedTuple):
     interval: str | None
     push: bool
-
-
-def is_valid_interval(interval) -> bool:
-    if not isinstance(interval, str) or "\n" in interval:
-        return False
-    fields = interval.split()
-    # CronSlices also accepts "daily" without the @, and rejects repeated spaces
-    return (
-        len(fields) == 5 or interval.strip().startswith("@")
-    ) and CronSlices.is_valid(" ".join(fields))
 
 
 def get_settings(config: dict) -> Settings | None:
@@ -99,37 +91,30 @@ def get_settings(config: dict) -> Settings | None:
         raise AutoBackupError(Messages.AUTO_BACKUPS_INVALID)
     interval = settings.get(ConfigKeys.AUTO_BACKUPS_INTERVAL)
     if interval is not None:
-        if not is_valid_interval(interval):
-            raise AutoBackupError(
-                Messages.AUTO_BACKUPS_INVALID_INTERVAL.format(interval=interval)
-            )
-        interval = " ".join(interval.split())
+        interval = parse_interval(interval).text
     push = settings.get(ConfigKeys.AUTO_BACKUPS_PUSH, False)
     if not isinstance(push, bool):
         raise AutoBackupError(Messages.AUTO_BACKUPS_INVALID_PUSH.format(value=push))
     return Settings(interval, push)
 
 
-# Log
+# Running
 
 
-def log_path() -> Path:
-    """Where the cron job writes its output."""
-    state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
-        "~/.local/state"
-    )
-    return Path(state_home, "shallow-backup", "auto-backup.log")
+_run_started = False
 
 
-def start_log_entry() -> None:
+def start_log_entry(dry_run: bool = False) -> None:
     """Print when the backup started, and keep the log from growing forever."""
+    global _run_started
+    _run_started = not dry_run
     # Otherwise, the output of git and other programs is logged before ours
     sys.stdout.reconfigure(line_buffering=True)
     log = log_path()
     try:
         if log.stat().st_size > MAX_LOG_SIZE:
             _, _, end = log.read_bytes()[-MAX_LOG_SIZE // 2 :].partition(b"\n")
-            # In place, because the cron job has it open
+            # In place, because the scheduler has it open
             log.write_bytes(end)
     except OSError:
         pass  # There's no log, or it can't be changed. Back up anyway.
@@ -137,11 +122,51 @@ def start_log_entry() -> None:
     print_blue_bold(Messages.AUTO_BACKUP_STARTED.format(time=now))
 
 
+@contextmanager
+def report_result():
+    """When an automatic backup ends, however it ends, save the result and show failures."""
+    global _run_started
+    _run_started = False
+    exit_code = 1
+    try:
+        yield
+        exit_code = 0
+    except SystemExit as err:
+        exit_code = err.code if isinstance(err.code, int) else int(err.code is not None)
+        raise
+    finally:
+        release_lock()
+        if _run_started:
+            _run_started = False
+            save_last_run(exit_code)
+            if exit_code and os.environ.get(SCHEDULE_VARIABLE):
+                notify(
+                    Messages.AUTO_BACKUP_FAILED.format(
+                        path=contract_home(str(log_path()))
+                    )
+                )
+
+
+def notify(message: str) -> None:
+    """Show a desktop notification, if that's possible. The log has the details."""
+    if platform.system() == "Darwin":
+        # The text is an argument, so it can't be read as AppleScript
+        script = "display notification (item 1 of argv) with title (item 2 of argv)"
+        command = ["osascript", "-e", "on run argv", "-e", script, "-e", "end run"]
+        command += [message, "shallow-backup"]
+    else:
+        command = ["notify-send", "shallow-backup", message]
+    try:
+        subprocess.run(command, capture_output=True, timeout=10, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 # Schedule
 
 
-def cron_path() -> str:
-    """The part of $PATH that backups need. All of it can be too long for a crontab."""
+def job_path() -> str:
+    """The part of $PATH that backups need. The rest changes more often."""
     needed = set(SYSTEM_PATH)
     # Every AI tool, so that the schedule still works if you change ai_tool
     programs = [*PROGRAMS, *(tool.command[0] for tool in TOOLS.values())]
@@ -152,121 +177,181 @@ def cron_path() -> str:
     return os.pathsep.join(dict.fromkeys([*directories, *SYSTEM_PATH]))
 
 
-def cron_line(interval: str) -> str:
-    """The line in the crontab that runs --auto-backup."""
-    variables = {"PATH": cron_path()}
-    variables.update((v, os.environ[v]) for v in VARIABLES if os.getenv(v))
-    variables.update(
+def make_job(interval: str) -> Job:
+    """What the scheduler has to run, with the variables from this shell that it needs."""
+    environment = {"PATH": job_path()}
+    environment.update((v, os.environ[v]) for v in VARIABLES if os.getenv(v))
+    environment.update(
         (name, os.environ[name])
         for name, default in XDG_DEFAULTS.items()
         if os.getenv(name) not in (None, "", os.path.expanduser(default))
     )
     executable = which("shallow-backup")
     program = (
-        quote(os.path.abspath(executable))
+        [os.path.abspath(executable)]
         if executable
-        else f"{quote(sys.executable)} -m shallow_backup"
+        else [sys.executable, "-m", "shallow_backup"]
     )
-    assignments = [f"{name}={quote(value)}" for name, value in variables.items()]
-    log = log_path()
-    backup = " ".join([*assignments, program, "--auto-backup"])
-    # In a variable, because the path can be long. Cron mails the output of echo, if the
-    # computer has a mail server.
-    command = (
-        f'D={quote(str(log.parent))}; mkdir -p "$D"; {backup} >> "$D/{log.name}" 2>&1 '
-        f'|| echo "{Messages.AUTO_BACKUP_FAILED} $D/{log.name}"'
-    ).replace("%", r"\%")  # Cron turns % into a newline
-    if "\n" in command or len(command.encode()) > MAX_CRON_COMMAND_LENGTH:
-        raise AutoBackupError(Messages.CRON_COMMAND_INVALID.format(command=command))
-    return f"{interval} {command} {CRON_MARKER}"
+    return Job(interval, (*program, "--auto-backup"), environment, log_path())
 
 
-def is_our_line(line: str) -> bool:
-    line = line.strip()
-    return line.endswith(f" {CRON_MARKER}") and not line.startswith("#")
+def print_next_run(scheduler: Scheduler) -> None:
+    if next_run := scheduler.next_run():
+        print_path_blue(Messages.NEXT_RUN, next_run.strftime("%A, %Y-%m-%d %H:%M"))
 
 
-def replace_our_line(crontab: str, new_line: str | None) -> str:
-    """
-    Add, replace or remove shallow-backup's line, and keep everything else exactly as it is.
-    python-crontab isn't used for this, because it loses some variables (like `A = b`) and
-    reformats other jobs.
-    """
-    lines = [
-        line for line in crontab.splitlines(keepends=True) if not is_our_line(line)
-    ]
-    if new_line:
-        if lines and not lines[-1].endswith("\n"):
-            lines[-1] += "\n"
-        lines.append(new_line + "\n")
-    return "".join(lines)
-
-
-def run_crontab(*args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
-    try:
-        return subprocess.run(
-            ["crontab", *args],
-            input=stdin,
-            capture_output=True,
-            encoding="utf-8",
-            errors="surrogateescape",
-            env={**os.environ, "LC_ALL": "C"},
-            check=False,
+def schedule(scheduler: Scheduler, interval: str) -> None:
+    """Install the schedule on this computer, and say when it runs."""
+    # Replacing the schedule would stop a backup that it's running
+    with locked():
+        scheduler.install(make_job(interval))
+    print_blue_bold(
+        Messages.SCHEDULED.format(
+            schedule=parse_interval(interval).describe(), scheduler=scheduler.name
         )
-    except FileNotFoundError as err:
-        raise AutoBackupError(Messages.CRONTAB_NOT_INSTALLED) from err
+    )
+    print_next_run(scheduler)
+    print_path_blue(Messages.AUTO_BACKUP_LOG, str(log_path()))
+    if platform.system() == "Darwin":
+        # Permissions belong to the program that runs the script
+        python = os.path.realpath(sys.executable)
+        print_yellow_bold(Messages.SCHEDULE_MACOS_NOTE.format(python=python))
 
 
-def read_crontab() -> str:
-    result = run_crontab("-l")
-    if result.returncode == 0:
-        return result.stdout
-    if "no crontab for" in result.stderr:
-        return ""
-    # Don't guess that it's empty, or writing it would delete the user's jobs
-    raise AutoBackupError(Messages.CRONTAB_FAILED.format(error=result.stderr.strip()))
+def unschedule(scheduler: Scheduler) -> None:
+    with locked():
+        scheduler.uninstall()
+    print_blue_bold(Messages.UNSCHEDULED)
+
+
+def exit_code_of(change: Callable[[], None]) -> int:
+    """Print the error if a change to the schedule fails."""
+    try:
+        change()
+    except AutoBackupError as err:
+        print_red_bold(str(err))
+        return 1
+    return 0
 
 
 def update_schedule(dry_run: bool = False) -> int:
     """
-    Make the crontab match the config.
+    Make the schedule on this computer match the config.
     :return: Exit code
     """
+
+    def update():
+        scheduler = get_scheduler()
+        settings = get_settings(get_config())
+        if not (settings and settings.interval):
+            remove(scheduler, dry_run)
+            return
+        job = make_job(settings.interval)
+        scheduler.check(job)
+        if scheduler.is_installed(job):
+            print_blue_bold(Messages.SCHEDULE_UP_TO_DATE)
+            print_next_run(scheduler)
+        elif dry_run:
+            description = parse_interval(settings.interval).describe()
+            print_path_yellow(Messages.DRY_RUN_SCHEDULE, description)
+        else:
+            schedule(scheduler, settings.interval)
+
+    return exit_code_of(update)
+
+
+def remove(scheduler: Scheduler, dry_run: bool) -> None:
+    if not scheduler.has_leftovers():
+        print_blue_bold(Messages.NOT_SCHEDULED.format(path=get_config_path()))
+    elif dry_run:
+        print_yellow_bold(Messages.DRY_RUN_UNSCHEDULE)
+    else:
+        unschedule(scheduler)
+
+
+def remove_schedule(dry_run: bool = False) -> int:
+    """
+    Stop automatic backups on this computer, without changing the config.
+    :return: Exit code
+    """
+    return exit_code_of(lambda: remove(get_scheduler(), dry_run))
+
+
+def describe_schedule() -> str:
+    """The state of automatic backups on this computer, for the menu."""
+    try:
+        scheduler = get_scheduler()
+    except AutoBackupError:
+        return Messages.STATE_NOT_SUPPORTED
     try:
         settings = get_settings(get_config())
-        new_line = (
-            cron_line(settings.interval) if settings and settings.interval else None
-        )
-        current = read_crontab()
-        updated = replace_our_line(current, new_line)
-        our_lines = [line.strip() for line in current.splitlines() if is_our_line(line)]
-        if our_lines == ([new_line] if new_line else []):
-            message = (
-                Messages.SCHEDULE_UP_TO_DATE if new_line else Messages.NOT_SCHEDULED
-            )
-            print_blue_bold(message.format(path=get_config_path()))
-            return 0
+        configured = settings.interval if settings else None
+        installed = scheduler.installed_interval()
+        if installed is None:
+            return Messages.STATE_NOT_INSTALLED if configured else Messages.STATE_OFF
+        description = parse_interval(installed).describe()
+    except AutoBackupError:
+        return Messages.STATE_ERROR
+    if configured is None:
+        return Messages.STATE_NOT_IN_CONFIG.format(schedule=description)
+    if configured != installed:
+        return Messages.STATE_CONFIG_CHANGED.format(schedule=description)
+    return description
+
+
+def run_scheduled_backup(dry_run: bool = False) -> int:
+    """
+    Run the backup through the scheduler, to test that it works there too.
+    :return: Exit code
+    """
+
+    def run():
+        scheduler = get_scheduler()
+        if not scheduler.is_installed():
+            raise AutoBackupError(Messages.STATE_NOT_INSTALLED_ERROR)
         if dry_run:
-            if new_line:
-                print_path_yellow(Messages.DRY_RUN_SCHEDULE, new_line)
-            else:
-                print_yellow_bold(Messages.DRY_RUN_UNSCHEDULE)
-            return 0
-        result = run_crontab("-", stdin=updated)
-        if result.returncode != 0:
-            raise AutoBackupError(
-                Messages.CRONTAB_FAILED.format(error=result.stderr.strip())
-            )
-    except AutoBackupError as err:
-        print_red_bold(str(err))
+            print_yellow_bold(Messages.DRY_RUN_RUN_NOW)
+            return
+        print_blue_bold(Messages.RUNNING_NOW.format(scheduler=scheduler.name))
+        started = time.time()
+        scheduler.run_now()
+        print_last_log_entry()
+        result = read_last_run()
+        if result is None or result.finished < started:
+            raise AutoBackupError(Messages.RUN_DID_NOT_START.format(path=log_path()))
+        if result.exit_code:
+            raise AutoBackupError(Messages.AUTO_BACKUP_FAILED.format(path=log_path()))
+        print_blue_bold(Messages.RUN_WORKED)
+
+    return exit_code_of(run)
+
+
+def print_last_log_entry() -> None:
+    try:
+        lines = log_path().read_text(errors="replace").splitlines()
+    except OSError:
+        return
+    marker = Messages.AUTO_BACKUP_STARTED.partition("{")[0].strip()
+    starts = [number for number, line in enumerate(lines) if marker in line]
+    print("\n".join(lines[starts[-1] if starts else -50 :]))
+
+
+def show_log() -> int:
+    """
+    Print the output of the last automatic backup.
+    :return: Exit code
+    """
+    if not log_path().exists():
+        print_path_yellow(Messages.NO_LOG, str(log_path()))
         return 1
-    if new_line:
-        print_path_blue(Messages.SCHEDULED, new_line)
-        print_path_blue(Messages.AUTO_BACKUP_LOG, str(log_path()))
-        if sys.platform == "darwin":
-            print_yellow_bold(Messages.SCHEDULE_MACOS_NOTE)
-    else:
-        print_blue_bold(Messages.UNSCHEDULED)
+    print_last_log_entry()
+    if result := read_last_run():
+        when = datetime.fromtimestamp(result.finished).strftime("%Y-%m-%d %H:%M")
+        message = (
+            Messages.LAST_RUN_FAILED if result.exit_code else Messages.LAST_RUN_WORKED
+        )
+        print_blue_bold(message.format(time=when))
+    print_path_blue(Messages.LOG_FILE, str(log_path()))
     return 0
 
 

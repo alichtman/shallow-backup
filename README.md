@@ -230,7 +230,14 @@ If the file was committed before, also run `$ git rm --cached <file>` in the dot
 
 #### Back up automatically
 
-Make your first backup yourself, so that you can check what's in it. Then add this to the config with `$ shallow-backup --edit`:
+Run `$ shallow-backup` and choose **Automatic backups**. It asks how often to back up, and whether to push. If there's no backup yet, it helps you make the first one, so that you can check what's in it.
+
+There are two separate things, and the menu says which of them each choice changes:
+
+- The settings are in the config, which your computers can share.
+- The schedule is installed on each computer that should back up automatically.
+
+To do it without the menu, add this to the config with `$ shallow-backup --edit`:
 
 ```json
 "auto-backups": {
@@ -239,23 +246,36 @@ Make your first backup yourself, so that you can check what's in it. Then add th
 }
 ```
 
-`interval` uses [crontab syntax](https://crontab.guru). This one is every day at 9:00. To apply it, run:
+`interval` uses [crontab syntax](https://crontab.guru). This one is every day at 9:00. `@reboot` isn't supported, and neither are intervals that versions of cron don't agree on. To install the schedule on this computer, run:
 
 ```bash
 $ shallow-backup --update-schedule
 ```
 
-This adds a line to your crontab, and doesn't change the rest of it. The line includes your `PATH` and variables like `GNUPGHOME`, because cron doesn't have the ones from your shell. Run it again whenever you change those or the interval, install an AI tool, or move `shallow-backup`. To stop automatic backups, remove `auto-backups` from the config and run it again. If your computers share the config, run it on each one that should back up automatically.
+This uses launchd on macOS. Linux isn't supported yet, but you can schedule `$ shallow-backup --auto-backup` yourself.
+
+The schedule includes your `PATH` and variables like `GNUPGHOME`, because launchd doesn't have the ones from your shell. Run `--update-schedule` again whenever you change those or the interval, install an AI tool, or move `shallow-backup`.
+
+| To | Run |
+|---|---|
+| Show the log of the last automatic backup | `--show-log` |
+| Stop automatic backups on this computer | `--remove-schedule` |
+| Stop them on all of your computers | Remove `auto-backups` from the config, and run `--remove-schedule` on each one. Until you do, backups there fail once they have the new config. |
+
+To test the schedule, choose **Back up now** in the menu. It runs the backup through the scheduler, and says whether it worked.
+
+If the computer is asleep when it should back up, it backs up once when it wakes up. Backups are skipped while it's shut down or you're logged out.
 
 An automatic backup includes everything that `--backup-all` does. It commits without asking, so nobody checks for secrets that `trufflehog` doesn't find. Think about that before you turn on `auto-push-to-remote`, especially if the repo is public.
 
 - The commits are called "shallow-backup: automated backup". If [`ai_tool`](#ai-help-with-merging) is set, that tool writes the title instead. This sends the changes to its provider without asking first. Files that look private are left out, and nothing is sent if `trufflehog` finds a possible secret in the changes. If the tool fails or takes too long, the commit keeps the default title.
 - If several computers share the repo, their commits can pile up on both sides. Run `--sync-dots` to merge them. Until then, pushes from this computer fail, but its backups are still committed.
 - It doesn't back up if you pulled changes from another computer without installing them, because that would undo them. Use `--sync-dots` instead of `git pull`.
-- Pushing has to work without a password or passphrase. Cron doesn't use your `ssh-agent`.
+- Pushing has to work without a password or passphrase. Only the `ssh-agent` that comes with macOS is available, not one that your shell starts.
 - If your commits are signed, signing has to work without a passphrase too.
-- On macOS, cron may need Full Disk Access to read some files. Add `/usr/sbin/cron` in System Settings > Privacy & Security. Backups are skipped while the computer is asleep.
-- The output is added to `$XDG_STATE_HOME/shallow-backup/auto-backup.log`, or `~/.local/state/shallow-backup/auto-backup.log`. Once it's bigger than 1 MB, only the newest half is kept. If a backup fails, cron also mails you, if your computer has a mail server. To check a backup yourself, run `$ shallow-backup --auto-backup`.
+- macOS may ask for permission when a backup reads folders like Desktop or Documents, and the backup waits until you answer. Other files need Full Disk Access. The permission belongs to the Python that runs `shallow-backup`, and `--update-schedule` prints its path. Add it in System Settings > Privacy & Security > Full Disk Access. This lets everything that runs with that Python read all of your files, and you may have to do it again after Python is updated.
+- Only one `shallow-backup` can change the backup at a time. An automatic backup waits up to 10 minutes for another one to finish.
+- The output is added to `$XDG_STATE_HOME/shallow-backup/auto-backup.log`, or `~/.local/state/shallow-backup/auto-backup.log`. Once it's bigger than 1 MB, only the newest half is kept. If a scheduled backup fails, you get a notification. To check a backup yourself, run `$ shallow-backup --auto-backup`.
 
 #### Combine this computer's dotfiles with your repo
 
@@ -513,7 +533,7 @@ Each backup writes `.gitignore` from the config, so make changes there instead o
 
 ---
 
-`$ shallow-backup` opens an interactive menu. Everything in it can also be done with command line arguments, so you can use it in scripts. You can pass several `--backup-*` or several `--reinstall-*` flags at once, but not both.
+`$ shallow-backup` opens an interactive menu. Everything in it can also be done with command line arguments, so you can use it in scripts. The only exception is testing the schedule of automatic backups. You can pass several `--backup-*` or several `--reinstall-*` flags at once, but not both.
 
 Three flags install dotfiles from the repo:
 
@@ -574,10 +594,13 @@ Set up:
   --destroy-backup                Delete the backup directory.
 
 Automatic backups:
-  --update-schedule  Add or remove the cron job for auto-backups in the
-                     config.
+  --update-schedule  Make the schedule on this computer match auto-backups in
+                     the config.
+  --remove-schedule  Stop automatic backups on this computer. Doesn't change
+                     the config.
+  --show-log         Show the log of the last automatic backup.
   --auto-backup      Back up and commit without asking anything. Used by the
-                     cron job.
+                     schedule.
 
 Other options:
   --dry-run          Don't change anything, just give verbose output.

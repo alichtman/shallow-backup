@@ -6,6 +6,7 @@ import inquirer
 from colorama import Fore, Style
 
 from .ai import describe_tool
+from .auto_backup import describe_schedule
 from .config import (
     MANAGE_ALL,
     MANAGE_DOTFILES_ONLY,
@@ -306,6 +307,9 @@ def menu_descriptions() -> dict[str, str]:
         " Back up dotfiles": Messages.DESCRIBE_BACK_UP,
         " Sync dotfiles": Messages.DESCRIBE_SYNC,
         " Reinstall dotfiles": Messages.DESCRIBE_REINSTALL,
+        " Automatic backups": Messages.DESCRIBE_AUTO_BACKUPS.format(
+            state=describe_schedule()
+        ),
         " Change AI tool": Messages.DESCRIBE_AI_TOOL.format(tool=ai_tool),
     }
 
@@ -350,6 +354,7 @@ def main_menu_prompt():
             " Reinstall dotfiles",
             " Reinstall fonts",
             " Reinstall packages",
+            " Automatic backups",
             " Add path to config",
             " Remove path from config",
             " Change what to manage",
@@ -373,6 +378,7 @@ def dotfiles_menu_prompt():
             " Back up dotfiles",
             " Sync dotfiles",
             " Reinstall dotfiles",
+            " Automatic backups",
             " Add path to config",
             " Remove path from config",
             " Change what to manage",

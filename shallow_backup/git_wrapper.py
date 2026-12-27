@@ -5,6 +5,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 from difflib import unified_diff
 from hashlib import sha256
@@ -28,7 +29,11 @@ from .printing import (
     print_yellow_bold,
     prompt_yes_no,
 )
+from .schedule import SCHEDULE_VARIABLE
 from .utils import safe_mkdir
+
+# How long a scheduled backup waits for the remote before it pushes
+REMOTE_TIMEOUT_SECONDS = 120
 
 # Refs that --sync-dots keeps in the dotfiles repo
 SYNCED_REF = "refs/shallow-backup/synced"
@@ -270,6 +275,31 @@ def git_add_all_commit_push(repo: git.Repo | None, dry_run: bool = False):
         print_yellow_bold(Messages.NOTHING_TO_COMMIT)
 
 
+def wait_for_remote(repo: git.Repo) -> None:
+    """A backup that was missed starts when the computer wakes up, often before it's online."""
+    deadline = time.monotonic() + REMOTE_TIMEOUT_SECONDS
+    waiting = False
+    while time.monotonic() < deadline:
+        try:
+            result = subprocess.run(
+                ["git", "ls-remote", "--quiet", "origin", "HEAD"],
+                cwd=repo.working_dir,
+                env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+            if result.returncode == 0:
+                return
+        except subprocess.TimeoutExpired:
+            pass
+        if not waiting:
+            print_yellow_bold(Messages.WAITING_FOR_REMOTE)
+            waiting = True
+        time.sleep(5)
+
+
 def commit_and_push_without_asking(repo: git.Repo, push: bool) -> bool:
     """
     Commit all changes, and push if asked to. Used when nobody is there to answer questions.
@@ -293,6 +323,8 @@ def commit_and_push_without_asking(repo: git.Repo, push: bool) -> bool:
     if "origin" not in [remote.name for remote in repo.remotes]:
         print_red_bold(Messages.AUTO_PUSH_NO_REMOTE)
         return False
+    if os.environ.get(SCHEDULE_VARIABLE):
+        wait_for_remote(repo)
     # Even if there's no new commit, because an earlier push could have failed
     print_path_yellow(Messages.PUSHING, repo.remotes.origin.url)
     result = subprocess.run(
