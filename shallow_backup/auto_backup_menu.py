@@ -23,7 +23,7 @@ from .auto_backup import (
     unschedule,
 )
 from .config import ConfigKeys, get_config, get_config_path, write_config
-from .git_wrapper import DotfilesRepo, SyncError
+from .git_wrapper import DotfilesRepo, SyncError, push_urls
 from .messages import Messages
 from .printing import (
     print_blue_bold,
@@ -108,11 +108,10 @@ def ask_interval(scheduler: Scheduler, current: str | None) -> str:
 def remotes(repo_paths: list[str]) -> list[str]:
     """The URLs that automatic backups are pushed to."""
     return [
-        remote.url
+        url
         for path in repo_paths
         if os.path.exists(os.path.join(path, ".git"))
-        for remote in git.Repo(path).remotes
-        if remote.name == "origin"
+        for url in push_urls(git.Repo(path))
     ]
 
 

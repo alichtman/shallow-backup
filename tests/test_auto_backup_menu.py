@@ -7,6 +7,7 @@ from click.testing import CliRunner
 from git import Repo
 
 from shallow_backup import auto_backup
+from shallow_backup.auto_backup_menu import remotes
 from shallow_backup.state import log_path
 
 main = import_module("shallow_backup.__main__")
@@ -310,3 +311,13 @@ def test_states(installed, scheduler):
     assert describe() == "not installed on this computer"
     set_config(installed, {"schedule": "nonsense"})
     assert "error" in describe()
+
+
+def test_shown_remotes_are_where_a_push_goes(tmp_path):
+    repo = Repo.init(tmp_path)
+    assert remotes([str(tmp_path)]) == []
+    repo.create_remote("origin", "git@example.com:me/private.git")
+    assert remotes([str(tmp_path)]) == ["git@example.com:me/private.git"]
+    url = "https://me:secret@example.com/me/public.git"
+    repo.git.remote("set-url", "--push", "origin", url)
+    assert remotes([str(tmp_path)]) == ["https://***@example.com/me/public.git"]

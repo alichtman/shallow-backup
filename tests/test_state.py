@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from importlib import import_module
@@ -38,6 +39,52 @@ def test_automatic_backup_gives_up_if_another_run_is_open(
     assert result.exit_code == 1
     assert "another shallow-backup is still running" in result.output
     assert state.read_last_run().exit_code == 1
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--backup-all"],
+        ["--backup-dots"],
+        ["--reinstall-dots"],
+        ["--sync-dots"],
+        ["--update-schedule"],
+        ["--remove-schedule"],
+        ["--destroy-backup"],
+        ["full menu"],
+        ["dotfiles menu"],
+    ],
+)
+def test_runs_that_change_something_wait(sandbox, other_run, monkeypatch, args):
+    settings = {"auto-backups": {"schedule": "@daily"}}
+    if args == ["--remove-schedule"]:
+        agents = sandbox.home / "Library" / "LaunchAgents"
+        agents.mkdir(parents=True)
+        (agents / "com.github.alichtman.shallow-backup.plist").touch()
+    if args == ["dotfiles menu"]:
+        (sandbox.root / "dots").mkdir()
+        settings["dotfiles_path"] = str(sandbox.root / "dots")
+    sandbox.config_path.write_text(json.dumps({**sandbox.read_config(), **settings}))
+    monkeypatch.setattr("platform.system", lambda: "Darwin")
+    monkeypatch.setattr(main, "main_menu_prompt", lambda: "back up all")
+    monkeypatch.setattr(
+        "shallow_backup.dotfiles_only.dotfiles_menu_prompt", lambda: "back up dotfiles"
+    )
+
+    def give_up(_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(state.time, "sleep", give_up)
+    flags = [arg for arg in args if arg.startswith("--")]
+    result = CliRunner().invoke(main.cli, flags)
+    assert "Another shallow-backup is running" in result.output, result.exception
+    assert result.exit_code == 1
+
+
+def test_log_is_private(sandbox):
+    state.state_dir().mkdir(parents=True)
+    state.save_last_run(0)
+    assert state.state_dir().stat().st_mode & 0o777 == 0o700
 
 
 def test_other_runs_wait(sandbox, other_run, monkeypatch, capsys):

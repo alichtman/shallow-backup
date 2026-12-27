@@ -307,6 +307,9 @@ class Messages:
     )
     AUTO_BACKUP_STARTED = "\nAutomatic backup started at {time}"
     AUTO_BACKUP_FAILED = "The automatic backup failed. See {path}"
+    AUTO_BACKUP_TOO_SLOW = (
+        "ERROR: The backup was stopped, because it took over an hour."
+    )
     AUTO_BACKUP_FAILED_TITLE = "Automatic backup failed"
     AUTO_BACKUP_FAILED_DETAILS = "{reason}\nDetails: shallow-backup --show-logs"
     AUTO_BACKUP_FAILED_UNKNOWN = "Unknown error"
@@ -360,6 +363,10 @@ class Messages:
     )
     SCHEDULER_FAILED = (
         "ERROR: {scheduler} couldn't change or run the schedule.\n{error}"
+    )
+    SCHEDULE_LOST = (
+        "The old schedule couldn't be put back, so automatic backups are off on this "
+        "computer. To try again, run --update-schedule."
     )
     SCHEDULED = (
         "Automatic backups are scheduled on this computer, with {scheduler}: {schedule}"

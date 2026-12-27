@@ -26,6 +26,12 @@ def state_dir() -> Path:
     return Path(state_home, "shallow-backup")
 
 
+def create_state_dir() -> None:
+    """Only for this user, because the log can include what trufflehog found."""
+    state_dir().mkdir(parents=True, exist_ok=True)
+    state_dir().chmod(0o700)
+
+
 def log_path() -> Path:
     """Where scheduled backups write their output."""
     return state_dir() / "auto-backup.log"
@@ -45,7 +51,7 @@ def last_run_path() -> Path:
 
 def save_last_run(exit_code: int) -> None:
     try:
-        state_dir().mkdir(parents=True, exist_ok=True)
+        create_state_dir()
         run = LastRun(time.time(), exit_code)
         last_run_path().write_text(json.dumps(run._asdict()))
     except OSError as err:
@@ -74,7 +80,7 @@ def acquire_lock(timeout: float | None = None) -> None:
     if _lock_file:
         return
     try:
-        state_dir().mkdir(parents=True, exist_ok=True)
+        create_state_dir()
         file = open(state_dir() / "lock", "a")  # noqa: SIM115 - stays open
     except OSError as err:
         print_yellow_bold(Messages.STATE_NOT_SAVED.format(error=err))

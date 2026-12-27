@@ -5,6 +5,7 @@ makes the operating system run it. Both use auto-backups in the config.
 
 import os
 import platform
+import signal
 import subprocess
 import sys
 import time
@@ -16,7 +17,6 @@ from typing import NamedTuple
 
 import click
 
-from .ai import TOOLS
 from .config import ConfigKeys, config_repo_path, get_config, get_config_path
 from .git_wrapper import DotfilesRepo, SyncError
 from .messages import Messages
@@ -40,23 +40,10 @@ from .state import locked, log_path, read_last_run, release_lock, save_last_run
 from .sync.merge import CONFLICT, FROM_REPO, MERGED
 from .sync.plan import make_plan
 
-# Programs that a backup runs. A scheduler's own PATH doesn't have most of them.
-PROGRAMS = (
-    "git",
-    "trufflehog",
-    "pre-commit",
-    "brew",
-    "cargo",
-    "gem",
-    "node",
-    "npm",
-    "pip",
-    "pip3",
-    "code",
-    "port",
-)
 # When the log gets bigger than this, only the last half of it is kept
 MAX_LOG_SIZE = 1_000_000
+# A scheduled backup that hangs would keep the lock, and nobody would be told about it
+RUN_LIMIT_SECONDS = 3600
 # Notifications only have room for a few lines
 MAX_REASON_LENGTH = 120
 SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
@@ -123,9 +110,12 @@ def start_log_entry(dry_run: bool = False) -> None:
     printed_errors.clear()
     # Otherwise, the output of git and other programs is logged before ours
     sys.stdout.reconfigure(line_buffering=True)
+    if _run_started and os.environ.get(SCHEDULE_VARIABLE):
+        signal.signal(signal.SIGALRM, stop_run)
+        signal.alarm(RUN_LIMIT_SECONDS)
     log = log_path()
     try:
-        if log.stat().st_size > MAX_LOG_SIZE:
+        if not dry_run and log.stat().st_size > MAX_LOG_SIZE:
             _, _, end = log.read_bytes()[-MAX_LOG_SIZE // 2 :].partition(b"\n")
             # In place, because the scheduler has it open
             log.write_bytes(end)
@@ -133,6 +123,11 @@ def start_log_entry(dry_run: bool = False) -> None:
         pass  # There's no log, or it can't be changed. Back up anyway.
     now = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
     print_blue_bold(Messages.AUTO_BACKUP_STARTED.format(time=now))
+
+
+def stop_run(*_) -> None:
+    print_red_bold(Messages.AUTO_BACKUP_TOO_SLOW)
+    sys.exit(1)
 
 
 @contextmanager
@@ -146,12 +141,16 @@ def report_result():
         yield
         exit_code = 0
     except SystemExit as err:
+        if _run_started and err.code is None:
+            # Something else ended the run, before the backup returned its exit code
+            sys.exit(exit_code)
         exit_code = err.code if isinstance(err.code, int) else int(err.code is not None)
         raise
     except Exception as err:
         crash = f"{type(err).__name__}: {err}"
         raise
     finally:
+        signal.alarm(0)
         release_lock()
         if _run_started:
             _run_started = False
@@ -167,7 +166,8 @@ def report_result():
 
 def failure_reason(crash: str | None) -> str:
     """One short line. The first error is usually the cause of the others."""
-    error = crash or next(iter(printed_errors), Messages.AUTO_BACKUP_FAILED_UNKNOWN)
+    errors = [error for error in printed_errors if not error.startswith("WARNING")]
+    error = crash or next(iter(errors), Messages.AUTO_BACKUP_FAILED_UNKNOWN)
     line = error.strip().partition("\n")[0].removeprefix("ERROR: ")
     if len(line) > MAX_REASON_LENGTH:
         return line[: MAX_REASON_LENGTH - 3] + "..."
@@ -196,14 +196,9 @@ def notify(title: str, message: str) -> None:
 
 
 def job_path() -> str:
-    """The part of $PATH that backups need. The rest changes more often."""
-    needed = set(SYSTEM_PATH)
-    # Every AI tool, so that the schedule still works if you change ai_tool
-    programs = [*PROGRAMS, *(tool.command[0] for tool in TOOLS.values())]
-    needed.update(os.path.dirname(found) for p in programs if (found := which(p)))
-    # In the same order, so that the same version of each program is used
+    """The user's $PATH, because conditions in the config can use any program in it."""
     current = os.environ.get("PATH", "").split(os.pathsep)
-    directories = [d for d in current if d in needed and os.path.isabs(d)]
+    directories = [d for d in current if os.path.isabs(d)]
     return os.pathsep.join(dict.fromkeys([*directories, *SYSTEM_PATH]))
 
 
@@ -234,7 +229,13 @@ def schedule(scheduler: Scheduler, interval: str) -> None:
     """Install the schedule on this computer, and say when it runs."""
     # Replacing the schedule would stop a backup that it's running
     with locked():
-        scheduler.install(make_job(interval))
+        was_installed = scheduler.is_installed()
+        try:
+            scheduler.install(make_job(interval))
+        except AutoBackupError as err:
+            if was_installed and not scheduler.is_installed():
+                raise AutoBackupError(f"{err}\n{Messages.SCHEDULE_LOST}") from err
+            raise
     print_blue_bold(
         Messages.SCHEDULED.format(
             schedule=parse_interval(interval).describe(), scheduler=scheduler.name

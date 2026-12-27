@@ -1,5 +1,6 @@
 import itertools
 import os
+import re
 import readline  # noqa: F401 - imported to support arrow key navigation during input
 import shlex
 import subprocess
@@ -275,6 +276,14 @@ def git_add_all_commit_push(repo: git.Repo | None, dry_run: bool = False):
         print_yellow_bold(Messages.NOTHING_TO_COMMIT)
 
 
+def push_urls(repo: git.Repo) -> list[str]:
+    """Where a push to origin goes, without passwords. Can be different from its URL."""
+    if "origin" not in [remote.name for remote in repo.remotes]:
+        return []
+    urls = repo.git.remote("get-url", "--push", "--all", "origin").splitlines()
+    return [re.sub(r"^(https?://)[^/@]+@", r"\1***@", url) for url in urls]
+
+
 def wait_for_remote(repo: git.Repo) -> None:
     """A backup that was missed starts when the computer wakes up, often before it's online."""
     deadline = time.monotonic() + REMOTE_TIMEOUT_SECONDS
@@ -320,13 +329,14 @@ def commit_and_push_without_asking(repo: git.Repo, push: bool) -> bool:
 
     if not push:
         return True
-    if "origin" not in [remote.name for remote in repo.remotes]:
+    urls = push_urls(repo)
+    if not urls:
         print_red_bold(Messages.AUTO_PUSH_NO_REMOTE)
         return False
     if os.environ.get(SCHEDULE_VARIABLE):
         wait_for_remote(repo)
     # Even if there's no new commit, because an earlier push could have failed
-    print_path_yellow(Messages.PUSHING, repo.remotes.origin.url)
+    print_path_yellow(Messages.PUSHING, ", ".join(urls))
     result = subprocess.run(
         ["git", "push", "--quiet", "--set-upstream", "origin", "HEAD"],
         cwd=repo.working_dir,

@@ -1,6 +1,8 @@
 import json
 import os
 import subprocess
+import sys
+import time
 from importlib import import_module
 
 import pytest
@@ -173,16 +175,6 @@ def test_clean_title(output, title):
     assert commit_message.clean_title(output) == title
 
 
-def test_job_path_includes_ai_tools(sandbox, tmp_path, monkeypatch):
-    directory = tmp_path / "ai-bin"
-    directory.mkdir()
-    (directory / "claude").write_text("#!/bin/sh\n")
-    (directory / "claude").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{sandbox.bin}:{directory}:/usr/bin")
-    # Even if it isn't used yet
-    assert str(directory) in job_path()
-
-
 # Schedule
 
 
@@ -282,6 +274,17 @@ def test_failed_installation_puts_the_old_schedule_back(sandbox, scheduler):
     assert "no" in schedule(sandbox, "@hourly", exit_code=1)
     assert plist_path(sandbox).read_bytes() == old
     assert scheduler.loaded.read_bytes() == old
+
+
+def test_old_schedule_that_cannot_be_put_back(sandbox, scheduler):
+    schedule(sandbox)
+    scheduler.refuse.touch()
+    assert "automatic backups are off" in schedule(sandbox, "@hourly", exit_code=1)
+    assert not scheduler.loaded.exists()
+    # It works again later
+    scheduler.refuse.unlink()
+    schedule(sandbox, "@hourly")
+    assert scheduler.loaded.exists()
 
 
 def test_unsupported_system(sandbox, scheduler, monkeypatch):
@@ -410,11 +413,11 @@ def test_schedule_includes_variables_that_programs_need(
     }
 
 
-def test_job_path_leaves_out_unneeded_directories(sandbox, monkeypatch):
-    path = ["/unneeded", "relative", str(sandbox.bin), "/usr/bin", "/bin"]
+def test_job_path(monkeypatch):
+    # A condition in the config can need any of them
+    path = ["/tools", "relative", "", "/brew/bin/", "/usr/bin", "/tools"]
     monkeypatch.setenv("PATH", os.pathsep.join(path))
-    sandbox.stub("git")
-    assert job_path() == f"{sandbox.bin}:/usr/bin:/bin:/usr/sbin:/sbin"
+    assert job_path() == "/tools:/brew/bin/:/usr/bin:/bin:/usr/sbin:/sbin"
 
 
 @pytest.mark.parametrize(
@@ -463,6 +466,8 @@ def test_failure_reason(monkeypatch):
     monkeypatch.setattr(auto_backup, "printed_errors", [])
     assert failure_reason(None) == "Unknown error"
     auto_backup.printed_errors += ["ERROR: First\nMore", "Second"]
+    assert failure_reason(None) == "First"
+    auto_backup.printed_errors.insert(0, "WARNING: Not the reason")
     assert failure_reason(None) == "First"
     assert failure_reason("OSError: disk full") == "OSError: disk full"
     assert len(failure_reason("long" * 100)) == 120
@@ -666,3 +671,58 @@ def test_first_backup_has_to_be_made_by_the_user(sandbox, answer):
     configure(sandbox, **{"auto-backups": {}})
     assert "first one yourself" in run("--auto-backup", exit_code=1)
     assert list(sandbox.backup.iterdir()) == []
+
+
+def test_hung_push_is_stopped(backup, scheduler, monkeypatch):
+    monkeypatch.setenv(SCHEDULE_VARIABLE, "@daily")
+    monkeypatch.setenv("GIT_SSH_COMMAND", "/bin/sleep 20;")
+    monkeypatch.setattr("shallow_backup.git_wrapper.REMOTE_TIMEOUT_SECONDS", 0)
+    monkeypatch.setattr(auto_backup, "RUN_LIMIT_SECONDS", 4)
+    for repo in {backup.dotfiles_repo, backup.backup}:
+        if (repo / ".git").exists():
+            git(repo, "remote", "set-url", "origin", "ssh://git@example.invalid/x")
+    (backup.home / ".zshrc").write_text("2")
+    started = time.monotonic()
+    assert "Pushing" in run("--auto-backup", exit_code=1)
+    assert time.monotonic() - started < 15
+    assert "took over an hour" in scheduler.notifications()[0]
+    assert read_last_run().exit_code == 1
+
+
+def test_run_that_ends_early_is_a_failure(backup, scheduler, monkeypatch):
+    monkeypatch.setenv(SCHEDULE_VARIABLE, "@daily")
+    monkeypatch.setattr(main, "check_insecure_config_permissions", sys.exit)
+    run("--auto-backup", exit_code=1)
+    assert read_last_run().exit_code == 1
+    assert scheduler.notifications()
+
+
+def test_old_config_is_a_failure(backup):
+    config = backup.read_config()
+    del config["lowest_supported_version"]
+    backup.config_path.write_text(json.dumps(config))
+    run("--auto-backup", exit_code=1)
+    assert read_last_run().exit_code == 1
+
+
+def test_dry_run_does_not_trim_the_log(backup):
+    log_path().parent.mkdir(parents=True, exist_ok=True)
+    log_path().write_text("x\n" * MAX_LOG_SIZE)
+    run("--auto-backup", "--dry-run")
+    assert log_path().stat().st_size == 2 * MAX_LOG_SIZE
+
+
+@pytest.mark.parametrize("name", ["dotfiles", "packages", "fonts", "configs"])
+def test_backup_with_the_name_of_a_section(sandbox, answer, name):
+    """Other backups ask to erase it."""
+    for tool in ("trufflehog", "pre-commit"):
+        sandbox.stub(tool)
+    path = sandbox.root / name
+    (path / "dotfiles").mkdir(parents=True)
+    git(path, "init", "-q", "-b", "main")
+    git(path, "commit", "-q", "--allow-empty", "-m", "first")
+    (path / "mine").write_text("mine")
+    configure(sandbox, backup_path=str(path), **{"auto-backups": {}})
+    answer()
+    run("--auto-backup")
+    assert (path / "mine").read_text() == "mine"

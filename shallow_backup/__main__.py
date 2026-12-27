@@ -181,7 +181,7 @@ def run_auto_backup(backup_home_path: str, dry_run: bool, verbose: bool) -> int:
         run_from_flag("back up", ["all"], backup_home_path, repo, dry_run, verbose)
         return 0
 
-    repo = set_up_backup_repo(backup_home_path, None)
+    repo = set_up_backup_repo(backup_home_path, None, ask=False)
     back_up("all", backup_home_path, dry_run=dry_run, verbose=verbose, skip=True)
     succeeded = True
     if os.path.exists(os.path.join(dotfiles_path, ".git")):
@@ -279,9 +279,10 @@ def set_backup_path(backup_config: dict, new_path: str, dry_run: bool):
     write_config(backup_config)
 
 
-def set_up_backup_repo(backup_home_path: str, remote: str | None):
+def set_up_backup_repo(backup_home_path: str, remote: str | None, ask: bool = True):
     """Create the backup directory, and set up git in it."""
-    mkdir_warn_overwrite(backup_home_path)
+    if ask:
+        mkdir_warn_overwrite(backup_home_path)
     repo, new_git_repo_created = safe_git_init(backup_home_path)
     create_gitignore(backup_home_path, ConfigKeys.ROOT_GITIGNORE)
 
