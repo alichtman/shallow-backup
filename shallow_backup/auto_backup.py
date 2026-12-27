@@ -228,7 +228,9 @@ def make_job(interval: str) -> Job:
 def print_schedule(scheduler: Scheduler, title: str, interval: str) -> None:
     details = {Messages.SCHEDULE_LABEL: parse_interval(interval).describe()}
     if next_run := scheduler.next_run():
-        details[Messages.NEXT_RUN_LABEL] = next_run.strftime("%A, %Y-%m-%d %H:%M")
+        details[Messages.NEXT_RUN_LABEL] = next_run.strftime(
+            "%A, %Y-%m-%d %H:%M %Z"
+        ).strip()
     details[Messages.LOGS_LABEL] = contract_home(str(log_path()))
     print_details(title, details)
 
@@ -246,6 +248,8 @@ def schedule(scheduler: Scheduler, interval: str) -> None:
                 raise AutoBackupError(message) from err
             raise
     print_schedule(scheduler, Messages.SCHEDULED, interval)
+    if note := scheduler.note():
+        print_yellow_bold(note)
 
 
 def is_lost(scheduler: Scheduler) -> bool:

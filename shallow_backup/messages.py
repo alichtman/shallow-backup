@@ -357,8 +357,20 @@ class Messages:
         "{interval}\nUse a simpler one, like */10 instead of */5."
     )
     SCHEDULER_NOT_SUPPORTED = (
-        "ERROR: Scheduling isn't supported on this operating system yet. You can still "
-        "schedule shallow-backup --auto-backup yourself."
+        "ERROR: Scheduling needs launchd or systemd, and this computer has neither. You can "
+        "still schedule shallow-backup --auto-backup yourself."
+    )
+    SYSTEMD_NOT_WORKING = (
+        "ERROR: systemd is installed, but it doesn't work for your user. That's common in "
+        "containers, and after switching users with su or sudo. Log in directly, or "
+        "schedule shallow-backup --auto-backup yourself.\n{error}"
+    )
+    SYSTEMD_TOO_OLD = (
+        "ERROR: Scheduling needs systemd {needed} or newer, and this computer has "
+        "{installed}. You can still schedule shallow-backup --auto-backup yourself."
+    )
+    LINGER_NOTE = (
+        "They only run while you're logged in, unless you run: loginctl enable-linger"
     )
     SCHEDULER_FAILED = (
         "ERROR: {scheduler} couldn't change or run the schedule.\n{error}"

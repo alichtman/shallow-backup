@@ -43,7 +43,10 @@ class Scheduler(Protocol):
         """The interval of the active schedule. It can be different from the config's."""
 
     def next_run(self) -> datetime | None:
-        """When the active schedule runs next."""
+        """When the active schedule runs next. Local time, with the time zone if it's known."""
 
     def run_now(self) -> None:
         """Run the installed job, and wait until it ends. Doesn't say if it worked."""
+
+    def note(self) -> str | None:
+        """What the user should know after installing the schedule."""

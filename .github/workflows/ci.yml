@@ -42,3 +42,33 @@ jobs:
         run: uv run --locked pytest tests/test_packages_e2e.py -v
         env:
           SHALLOW_BACKUP_E2E: brew gem cargo npm pip pip3 ${{ runner.os == 'Linux' && 'snap' || '' }}
+
+  systemd:
+    name: Real systemd timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Install trufflehog and pre-commit
+        run: |
+          echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
+          /home/linuxbrew/.linuxbrew/bin/brew install trufflehog pre-commit
+
+      # Runners don't log in, so there's no systemd for the user yet
+      - name: Start the systemd user session
+        run: |
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          timeout 30 sh -c 'until systemctl --user show-environment; do sleep 1; done'
+          systemctl --version
+
+      - name: Schedule real backups
+        run: uv run --locked pytest tests/test_systemd_e2e.py -v
+        env:
+          SHALLOW_BACKUP_SYSTEMD_E2E: 1

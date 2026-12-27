@@ -66,7 +66,8 @@ shallow_backup/
 ├── schedule/          # Runs --auto-backup with the system's scheduler
 │   ├── job.py         # Scheduler: the interface that every scheduler has
 │   ├── interval.py    # Reads crontab syntax
-│   └── launchd.py     # macOS
+│   ├── launchd.py     # macOS
+│   └── systemd.py     # Linux
 ├── state.py           # Log, result of the last automatic backup, and the lock
 ├── git_wrapper.py     # Git init, commit, push, trufflehog hook installation, DotfilesRepo (git objects and refs for sync)
 ├── utils.py           # Shell commands, file ops, path helpers, condition evaluation
@@ -90,7 +91,7 @@ shallow_backup/
 
 For a fresh machine, use `--restore-dots-from-repo <url or path>` if the dotfiles have their own repo. Otherwise (README → "Restore a full backup"): clone the backup repo, set `backup_path` in the config to point at it, then run `shallow-backup --reinstall-dots`.
 
-**Automatic backups** (`auto_backup.py`, `schedule/`, README → "Back up automatically"): `--auto-backup-on` makes the schedule on this computer match `auto-backups` in the config. It's never done implicitly, because computers can share a config. The scheduler runs `--auto-backup`, which must never prompt, and refuses to run if it would revert newer changes in the repo. Only use schedulers through the interface in `schedule/job.py`. An interval that can't be translated exactly is an error. In launchd, days and weekdays need separate entries: one with both only runs on the weekday, although its man page says otherwise. `SHALLOW_BACKUP_SCHEDULE` is only set in scheduled runs.
+**Automatic backups** (`auto_backup.py`, `schedule/`, README → "Back up automatically"): `--auto-backup-on` makes the schedule on this computer match `auto-backups` in the config. It's never done implicitly, because computers can share a config. The scheduler runs `--auto-backup`, which must never prompt, and refuses to run if it would revert newer changes in the repo. Only use schedulers through the interface in `schedule/job.py`. An interval that can't be translated exactly is an error. In launchd, days and weekdays need separate entries: one with both only runs on the weekday, although its man page says otherwise. systemd needs separate ones too, because it only runs if both match. `SHALLOW_BACKUP_SCHEDULE` is only set in scheduled runs.
 
 **Lock** (`state.py`): anything that changes the backup calls `acquire_lock()` first, but only after a menu choice, so that an open menu doesn't block automatic backups.
 

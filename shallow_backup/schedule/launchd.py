@@ -203,3 +203,6 @@ class LaunchdScheduler:
             raise self.error((result.stderr or result.stdout).strip())
         while is_running(int(pid.group())):
             time.sleep(0.2)
+
+    def note(self) -> str | None:
+        return None
