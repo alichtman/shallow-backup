@@ -190,12 +190,12 @@ def plist_path(sandbox):
 
 def test_turn_on(sandbox, scheduler):
     assert "no schedule in" in run("--auto-backup-on", exit_code=1)
-    assert "every day at 9:00" in schedule(sandbox, "0 9 * * *", "--dry-run")
+    assert "at 09:00 every day" in schedule(sandbox, "0 9 * * *", "--dry-run")
     assert scheduler.changes() == []
     assert not plist_path(sandbox).exists()
 
     output = schedule(sandbox, "0  9 * * *")
-    assert "every day at 9:00" in output
+    assert "at 09:00 every day" in output
     assert "Next:" in output
     assert " 09:00" in output
     assert "~/.local/state/shallow-backup/auto-backup.log" in output

@@ -59,6 +59,7 @@ def test_calendar_entries(text, entries):
         *("*/0 * * * *", "5/10 * * * *", "1,,2 * * * *", "1- * * * *", "*/ * * * *"),
         *("0 9 L * *", "0 9 * * 1#2", "0 9 ? * *", "0~30 * * * *", "0 9 * * monday"),
         *("0 mon * * *", "0 9 * mon *", "٣ * * * *", "@every_minute", "@"),
+        *("0 9 30 2 *", "0 9 31 4,6 *", "0 9 LW * *", "0 9 * * 5L", "0 0 9 * * *"),
     ],
 )
 def test_invalid_intervals(text):
@@ -72,8 +73,6 @@ def test_invalid_intervals(text):
         ("@reboot", "@reboot"),
         ("0 9 */2 * mon", "don't agree"),
         ("0 9 1 * */2", "don't agree"),
-        ("0 9 30 2 *", "doesn't exist"),
-        ("0 9 31 4,6 *", "doesn't exist"),
     ],
 )
 def test_intervals_that_are_not_supported(text, error):
@@ -131,11 +130,11 @@ def test_entries_and_next_run_agree(text):
 @pytest.mark.parametrize(
     ("text", "description"),
     [
-        ("0 * * * *", "every hour"),
-        ("5 21 * * *", "every day at 21:05"),
-        ("@daily", "every day at 0:00"),
-        ("0 9 * * mon", "0 9 * * mon (crontab syntax)"),
-        ("0 9,12 * * *", "0 9,12 * * * (crontab syntax)"),
+        ("0 * * * *", "at the start of every hour"),
+        ("5 21 * * *", "at 21:05 every day"),
+        ("@daily", "at 00:00 every day"),
+        ("0 9 * * mon", "at 09:00 on Monday"),
+        ("0 9,12 * * *", "at 09:00 and 12:00 every day"),
     ],
 )
 def test_describe(text, description):

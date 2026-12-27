@@ -116,6 +116,7 @@ Key fields: `backup_path` (optional, defaults to `$XDG_DATA_HOME/shallow-backup`
 - `inquirer` — interactive prompts
 - `colorama` — colored output
 - `gitpython` — git operations
+- `cronsim` — reads the schedule of automatic backups
 - `trufflehog` — secret detection (pre-commit hook, required)
 
 ## Code Style

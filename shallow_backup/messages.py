@@ -296,7 +296,10 @@ class Messages:
         "ERROR: auto-backups in the config has unknown settings: {unknown}\n"
         "It can have: {known}"
     )
-    AUTO_BACKUPS_INVALID_INTERVAL = "ERROR: The schedule of automatic backups isn't valid crontab syntax: {interval}"
+    AUTO_BACKUPS_INVALID_INTERVAL = (
+        "ERROR: The schedule of automatic backups isn't valid crontab syntax, or never runs: "
+        "{interval}"
+    )
     AUTO_BACKUPS_INVALID_PUSH = (
         "ERROR: auto-push-to-remote in the config has to be true or false, not: {value}"
     )
@@ -348,9 +351,6 @@ class Messages:
         "ERROR: Versions of cron don't agree on what this schedule means, because it has a "
         "* in the day or the weekday, and both are set: {interval}\nUse a list or a range "
         "instead, like 1-31/2 instead of */2."
-    )
-    INTERVAL_NEVER_RUNS = (
-        "ERROR: This schedule is on a day that doesn't exist: {interval}"
     )
     TOO_MANY_ENTRIES = (
         "ERROR: launchd needs {count} entries for this schedule, and the limit is {limit}: "
@@ -407,9 +407,6 @@ class Messages:
         "waiting for an answer."
     )
     WAITING_FOR_REMOTE = "Can't reach the remote. Trying again for a while..."
-    EVERY_HOUR = "every hour"
-    EVERY_DAY = "every day at {time}"
-    CUSTOM_INTERVAL = "{interval} (crontab syntax)"
     STATE_OFF = "off"
     STATE_NOT_INSTALLED = "not installed on this computer"
     STATE_NOT_INSTALLED_ERROR = (

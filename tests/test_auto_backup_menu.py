@@ -18,7 +18,7 @@ YES, NO = " Yes", " No"
 TURN_ON = " Turn on, and save the schedule in the config"
 USE_CONFIG = (
     " Turn on, on this computer only, with the schedule from the config: "
-    "every day at 9:00"
+    "at 09:00 every day"
 )
 NEW_SCHEDULE = " Turn on, with a new schedule for all computers"
 HOURLY = " Every hour"
@@ -267,7 +267,7 @@ def test_dry_run_when_installed(installed, scheduler, choices):
 def test_dry_run_when_off(menu, scheduler):
     before = state(menu, scheduler)
     output = menu(TURN_ON, HOURLY, YES, args=["--dry-run"])
-    assert "every hour" in output
+    assert "start of every hour" in output
     assert "installs the schedule" in output
     assert state(menu, scheduler) == before
 
@@ -300,11 +300,11 @@ def test_unsupported_system(menu, monkeypatch):
 
 def test_states(installed, scheduler):
     describe = auto_backup.describe_schedule
-    assert describe() == "every day at 9:00"
+    assert describe() == "at 09:00 every day"
     set_config(installed, {"schedule": "@hourly"})
-    assert describe() == "every day at 9:00, but different in the config"
+    assert describe() == "at 09:00 every day, but different in the config"
     set_config(installed, None)
-    assert describe() == "every day at 9:00, but not in the config"
+    assert describe() == "at 09:00 every day, but not in the config"
     installed(OFF_HERE)
     assert describe() == "off"
     set_config(installed, {"schedule": "@hourly"})
