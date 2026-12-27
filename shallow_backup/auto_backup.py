@@ -14,6 +14,8 @@ from datetime import datetime
 from shutil import which
 from typing import NamedTuple
 
+import click
+
 from .ai import TOOLS
 from .config import ConfigKeys, config_repo_path, get_config, get_config_path
 from .git_wrapper import DotfilesRepo, SyncError
@@ -356,22 +358,28 @@ def print_last_log_entry() -> None:
     print("\n".join(lines[starts[-1] if starts else -50 :]))
 
 
-def show_log() -> int:
+def show_logs() -> int:
     """
-    Print the output of the last automatic backup.
+    Open the log in $PAGER, at the end. Prints it if this isn't a terminal.
     :return: Exit code
     """
-    if not log_path().exists():
+    try:
+        log = log_path().read_text(errors="replace")
+    except FileNotFoundError:
         print_path_yellow(Messages.NO_LOG, str(log_path()))
         return 1
-    print_last_log_entry()
+    lines = [log.strip("\n"), ""]
     if result := read_last_run():
         when = datetime.fromtimestamp(result.finished).strftime("%Y-%m-%d %H:%M")
         message = (
             Messages.LAST_RUN_FAILED if result.exit_code else Messages.LAST_RUN_WORKED
         )
-        print_blue_bold(message.format(time=when))
-    print_path_blue(Messages.LOG_FILE, str(log_path()))
+        lines.append(message.format(time=when))
+    lines.append(f"{Messages.LOG_FILE} {log_path()}")
+    # Like git, show colors, and don't wait for a key if everything fits on the screen. Pagers
+    # that use less, such as bat, read this too. Others start at the beginning.
+    os.environ["LESS"] = f"{os.environ.get('LESS') or '-FRX'} +G"
+    click.echo_via_pager("\n".join(lines), color=sys.stdout.isatty())
     return 0
 
 

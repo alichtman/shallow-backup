@@ -27,7 +27,7 @@ CHANGE = " Change the schedule, in the config and on this computer"
 OFF_HERE = " Turn off on this computer. Doesn't change the config"
 OFF_EVERYWHERE = " Turn off on all computers. Removes it from the config"
 RUN = " Back up now, to test the schedule"
-LOG = " Show the log of the last backup"
+LOG = " Show the logs"
 REMOTE = "git@example.com:me/dotfiles.git"
 
 
@@ -240,7 +240,7 @@ def test_turn_off_everywhere(installed, scheduler):
     assert installed.settings() is None
 
 
-def test_back_up_now_and_show_log(installed):
+def test_back_up_now_and_show_logs(installed):
     assert "didn't start" in installed(RUN, exit_code=1)
     script = installed.sandbox.bin / "shallow-backup"
     script.write_text(

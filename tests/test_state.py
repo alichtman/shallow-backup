@@ -61,7 +61,7 @@ def test_ctrl_c_while_waiting(sandbox, other_run, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "args", [["--show-log"], ["--backup-all", "--dry-run"], ["--version"]]
+    "args", [["--show-logs"], ["--backup-all", "--dry-run"], ["--version"]]
 )
 def test_runs_that_change_nothing_do_not_wait(sandbox, other_run, args):
     assert "Waiting" not in CliRunner().invoke(main.cli, args).output

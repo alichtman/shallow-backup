@@ -19,7 +19,7 @@ from .auto_backup import (
     make_job,
     run_scheduled_backup,
     schedule,
-    show_log,
+    show_logs,
     unschedule,
 )
 from .config import ConfigKeys, get_config, get_config_path, write_config
@@ -283,7 +283,7 @@ def installed_menu(
         " Turn off on this computer. Doesn't change the config",
         " Turn off on all computers. Removes it from the config",
         " Back up now, to test the schedule",
-        " Show the log of the last backup",
+        " Show the logs",
     )
     choice = choose(
         Messages.CHOOSE_ACTION, [change, off_here, off_everywhere, run, log]
@@ -307,5 +307,5 @@ def installed_menu(
     elif choice == run:
         return run_scheduled_backup(dry_run)
     else:
-        return show_log()
+        return show_logs()
     return 0

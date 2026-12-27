@@ -304,7 +304,7 @@ class Messages:
     AUTO_BACKUP_STARTED = "\nAutomatic backup started at {time}"
     AUTO_BACKUP_FAILED = "The automatic backup failed. See {path}"
     AUTO_BACKUP_FAILED_TITLE = "Automatic backup failed"
-    AUTO_BACKUP_FAILED_DETAILS = "{reason}\nDetails: shallow-backup --show-log"
+    AUTO_BACKUP_FAILED_DETAILS = "{reason}\nDetails: shallow-backup --show-logs"
     AUTO_BACKUP_FAILED_UNKNOWN = "Unknown error"
     AUTO_BACKUP_LOG = "The output of each backup is added to:"
     AUTO_BACKUP_NO_REPO = (

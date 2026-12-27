@@ -15,6 +15,7 @@ from shallow_backup.auto_backup import (
     failure_reason,
     job_path,
     run_scheduled_backup,
+    show_logs,
 )
 from shallow_backup.schedule import SCHEDULE_VARIABLE
 from shallow_backup.state import log_path, read_last_run
@@ -358,17 +359,38 @@ def test_log_does_not_grow_forever(sandbox, monkeypatch):
     assert log.stat().st_size <= MAX_LOG_SIZE // 2
 
 
-def test_show_log(sandbox):
-    assert "no log yet" in run("--show-log", exit_code=1)
+def test_show_logs(sandbox):
+    assert "no log yet" in run("--show-logs", exit_code=1)
     run("--auto-backup", exit_code=1)
-    log_path().write_text(
-        "Automatic backup started at 1\nfirst\nAutomatic backup started at 2\nlast\n"
-    )
-    output = run("--show-log")
-    assert "last" in output
-    assert "first" not in output
+    log_path().write_text("\x1b[34mfirst\x1b[0m\nlast\n")
+    output = run("--show-logs")
+    assert output.startswith("first\nlast\n")  # No colors, because it's not a terminal
     assert "last automatic backup failed" in output
     assert str(log_path()) in output
+
+
+@pytest.mark.parametrize(
+    ("less", "expected"), [(None, "-FRX +G"), ("", "-FRX +G"), ("-iR", "-iR +G")]
+)
+def test_logs_open_at_the_end(sandbox, monkeypatch, less, expected):
+    # So that it's restored after the test
+    monkeypatch.setenv("LESS", less or "")
+    if less is None:
+        monkeypatch.delenv("LESS")
+    log_path().parent.mkdir(parents=True)
+    log_path().write_text("\x1b[34mlog\x1b[0m\n")
+    shown = []
+
+    def pager(text, color):
+        shown.append((text, color, os.environ["LESS"]))
+
+    monkeypatch.setattr("click.echo_via_pager", pager)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    assert show_logs() == 0
+    ((text, color, options),) = shown
+    assert text.startswith("\x1b[34mlog")
+    assert color
+    assert options == expected
 
 
 def test_schedule_includes_variables_that_programs_need(
@@ -420,7 +442,7 @@ def test_failures_are_shown(sandbox, scheduler, monkeypatch):
     # The cause, because clicking the notification can't open the log
     assert "auto-backups" in reason
     assert "ERROR" not in reason
-    assert details.startswith("Details: shallow-backup --show-log")
+    assert details.startswith("Details: shallow-backup --show-logs")
     assert read_last_run().exit_code == 1
     # Even if it's a crash
     monkeypatch.setattr(main, "safe_create_config", lambda: 1 / 0)

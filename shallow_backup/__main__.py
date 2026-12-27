@@ -11,7 +11,7 @@ from .auto_backup import (
     prepare_auto_backup,
     remove_schedule,
     report_result,
-    show_log,
+    show_logs,
     start_log_entry,
     update_schedule,
 )
@@ -383,7 +383,7 @@ HELP_SECTIONS = {
     "Automatic backups": (
         "update_schedule_flag",
         "remove_schedule_flag",
-        "show_log_flag",
+        "show_logs_flag",
         "auto_backup",
     ),
     "Other options": ("dry_run", "verbose", "no_splash", "version"),
@@ -553,11 +553,11 @@ class CommandWithSections(click.Command):
     help="Stop automatic backups on this computer. Doesn't change the config.",
 )
 @click.option(
-    "--show-log",
-    "show_log_flag",
+    "--show-logs",
+    "show_logs_flag",
     is_flag=True,
     default=False,
-    help="Show the log of the last automatic backup.",
+    help="Show the logs of automatic backups.",
 )
 @click.option(
     "--auto-backup",
@@ -616,7 +616,7 @@ def cli(
     no_ai,
     update_schedule_flag,
     remove_schedule_flag,
-    show_log_flag,
+    show_logs_flag,
     remote,
     verbose,
     edit,
@@ -662,7 +662,7 @@ def cli(
                 "--auto-backup": auto_backup,
                 "--update-schedule": update_schedule_flag,
                 "--remove-schedule": remove_schedule_flag,
-                "--show-log": show_log_flag,
+                "--show-logs": show_logs_flag,
                 "--add-dot": add_dot,
                 "--edit": edit,
                 "--delete-config": delete_config,
@@ -688,8 +688,8 @@ def cli(
         sys.exit(update_schedule(dry_run))
     if remove_schedule_flag:
         sys.exit(remove_schedule(dry_run))
-    if show_log_flag:
-        sys.exit(show_log())
+    if show_logs_flag:
+        sys.exit(show_logs())
 
     # dry_run implies verbose
     verbose = verbose or dry_run
