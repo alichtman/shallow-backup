@@ -232,11 +232,6 @@ If the file was committed before, also run `$ git rm --cached <file>` in the dot
 
 Run `$ shallow-backup` and choose **Automatic backups**. It asks how often to back up, and whether to push. If there's no backup yet, it helps you make the first one, so that you can check what's in it.
 
-There are two separate things, and the menu says which of them each choice changes:
-
-- The settings are in the config, which your computers can share.
-- The schedule is installed on each computer that should back up automatically.
-
 To do it without the menu, add this to the config with `$ shallow-backup --edit`:
 
 ```json
