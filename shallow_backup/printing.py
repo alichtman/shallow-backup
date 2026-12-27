@@ -67,6 +67,14 @@ def print_path_green(text, path):
     print(Fore.GREEN + Style.BRIGHT + text, Style.NORMAL + path + Style.RESET_ALL)
 
 
+def print_details(title: str, details: dict[str, str]) -> None:
+    """Print a title, and a line with a label for each detail."""
+    print_green_bold(title)
+    width = max(map(len, details))
+    for label, value in details.items():
+        print(f"  {Fore.BLUE}{Style.BRIGHT}{label:{width}}{Style.RESET_ALL}  {value}")
+
+
 def print_list_pretty(items_to_print: set | list, style=Style.BRIGHT, color=Fore.RED):
     print(f"{style}{color}")
     for x in items_to_print:

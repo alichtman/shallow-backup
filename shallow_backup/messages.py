@@ -313,7 +313,6 @@ class Messages:
     AUTO_BACKUP_FAILED_TITLE = "Automatic backup failed"
     AUTO_BACKUP_FAILED_DETAILS = "{reason}\nDetails: shallow-backup --show-logs"
     AUTO_BACKUP_FAILED_UNKNOWN = "Unknown error"
-    AUTO_BACKUP_LOG = "The output of each backup is added to:"
     AUTO_BACKUP_NO_REPO = (
         "ERROR: There's no backup in {path} yet. Make the first one yourself, so that "
         "you can check what's in it."
@@ -368,24 +367,19 @@ class Messages:
         "The old schedule couldn't be put back, so automatic backups are off on this "
         "computer. To try again, run --auto-backup-on."
     )
-    SCHEDULED = (
-        "Automatic backups are scheduled on this computer, with {scheduler}: {schedule}"
-    )
-    NEXT_RUN = "Next backup:"
+    SCHEDULED = "Automatic backups are on"
+    SCHEDULE_LABEL = "Schedule:"
+    NEXT_RUN_LABEL = "Next:"
+    LOGS_LABEL = "Logs:"
     UNSCHEDULED = (
         "Automatic backups are off on this computer. The config wasn't changed."
     )
-    SCHEDULE_UP_TO_DATE = "The schedule on this computer already matches the config."
+    SCHEDULE_UP_TO_DATE = "Automatic backups are already on"
     NOT_SCHEDULED = "Automatic backups aren't scheduled on this computer."
     NO_SCHEDULE = (
         "ERROR: There's no schedule in {path}. Choose Automatic backups in the menu, or add "
         'this to it:\n"auto-backups": {{"schedule": "0 9 * * *"}}\n'
         "To turn them off on this computer, use --auto-backup-off."
-    )
-    SCHEDULE_MACOS_NOTE = (
-        "macOS may ask for permission, or stop backups from reading some files. If they "
-        "fail, give this program Full Disk Access in System Settings > Privacy & Security:\n"
-        "{python}"
     )
     DRY_RUN_SCHEDULE = (
         "Dry run: Would have scheduled automatic backups on this computer:"
@@ -402,7 +396,6 @@ class Messages:
         "you moved shallow-backup. The log may have the reason: {path}"
     )
     NO_LOG = "There's no log yet. It will be in:"
-    LOG_FILE = "The whole log:"
     LAST_RUN_WORKED = "The last automatic backup worked. It ended at {time}."
     LAST_RUN_FAILED = "The last automatic backup failed. It ended at {time}."
     STATE_NOT_SAVED = "Couldn't write to shallow-backup's state directory: {error}"

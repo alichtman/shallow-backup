@@ -22,7 +22,7 @@ from .git_wrapper import DotfilesRepo, SyncError
 from .messages import Messages
 from .printing import (
     print_blue_bold,
-    print_path_blue,
+    print_details,
     print_path_yellow,
     print_red_bold,
     print_yellow_bold,
@@ -39,6 +39,7 @@ from .schedule import (
 from .state import locked, log_path, read_last_run, release_lock, save_last_run
 from .sync.merge import CONFLICT, FROM_REPO, MERGED
 from .sync.plan import make_plan
+from .utils import contract_home
 
 # When the log gets bigger than this, only the last half of it is kept
 MAX_LOG_SIZE = 1_000_000
@@ -224,9 +225,12 @@ def make_job(interval: str) -> Job:
     return Job(interval, (*program, "--auto-backup"), environment, log_path())
 
 
-def print_next_run(scheduler: Scheduler) -> None:
+def print_schedule(scheduler: Scheduler, title: str, interval: str) -> None:
+    details = {Messages.SCHEDULE_LABEL: parse_interval(interval).describe()}
     if next_run := scheduler.next_run():
-        print_path_blue(Messages.NEXT_RUN, next_run.strftime("%A, %Y-%m-%d %H:%M"))
+        details[Messages.NEXT_RUN_LABEL] = next_run.strftime("%A, %Y-%m-%d %H:%M")
+    details[Messages.LOGS_LABEL] = contract_home(str(log_path()))
+    print_details(title, details)
 
 
 def schedule(scheduler: Scheduler, interval: str) -> None:
@@ -240,17 +244,7 @@ def schedule(scheduler: Scheduler, interval: str) -> None:
             if was_installed and not scheduler.is_installed():
                 raise AutoBackupError(f"{err}\n{Messages.SCHEDULE_LOST}") from err
             raise
-    print_blue_bold(
-        Messages.SCHEDULED.format(
-            schedule=parse_interval(interval).describe(), scheduler=scheduler.name
-        )
-    )
-    print_next_run(scheduler)
-    print_path_blue(Messages.AUTO_BACKUP_LOG, str(log_path()))
-    if platform.system() == "Darwin":
-        # Permissions belong to the program that runs the script
-        python = os.path.realpath(sys.executable)
-        print_yellow_bold(Messages.SCHEDULE_MACOS_NOTE.format(python=python))
+    print_schedule(scheduler, Messages.SCHEDULED, interval)
 
 
 def unschedule(scheduler: Scheduler) -> None:
@@ -283,8 +277,7 @@ def turn_on(dry_run: bool = False) -> int:
         job = make_job(settings.interval)
         scheduler.check(job)
         if scheduler.is_installed(job):
-            print_blue_bold(Messages.SCHEDULE_UP_TO_DATE)
-            print_next_run(scheduler)
+            print_schedule(scheduler, Messages.SCHEDULE_UP_TO_DATE, settings.interval)
         elif dry_run:
             description = parse_interval(settings.interval).describe()
             print_path_yellow(Messages.DRY_RUN_SCHEDULE, description)
@@ -388,7 +381,7 @@ def show_logs() -> int:
             Messages.LAST_RUN_FAILED if result.exit_code else Messages.LAST_RUN_WORKED
         )
         lines.append(message.format(time=when))
-    lines.append(f"{Messages.LOG_FILE} {log_path()}")
+    lines.append(f"{Messages.LOGS_LABEL} {log_path()}")
     # Like git, show colors, and don't wait for a key if everything fits on the screen. Pagers
     # that use less, such as bat, read this too. Others start at the beginning.
     os.environ["LESS"] = f"{os.environ.get('LESS') or '-FRX'} +G"

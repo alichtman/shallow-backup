@@ -196,8 +196,9 @@ def test_turn_on(sandbox, scheduler):
 
     output = schedule(sandbox, "0  9 * * *")
     assert "every day at 9:00" in output
-    assert "Next backup:" in output
+    assert "Next:" in output
     assert " 09:00" in output
+    assert "~/.local/state/shallow-backup/auto-backup.log" in output
     job = scheduler.job()
     assert job["StartCalendarInterval"] == [{"Hour": 9, "Minute": 0}]
     assert job["ProgramArguments"] == [
@@ -209,7 +210,7 @@ def test_turn_on(sandbox, scheduler):
     assert plist_path(sandbox).read_bytes() == scheduler.loaded.read_bytes()
 
     before = scheduler.changes()
-    assert "already matches" in run("--auto-backup-on")
+    assert "already on" in run("--auto-backup-on")
     assert scheduler.changes() == before
 
     schedule(sandbox, "@hourly")
@@ -224,14 +225,14 @@ def test_turn_on(sandbox, scheduler):
 def test_turn_on_after_the_environment_changed(sandbox, scheduler, monkeypatch):
     schedule(sandbox)
     monkeypatch.setenv("GNUPGHOME", "/keys")
-    assert "are scheduled" in run("--auto-backup-on")
+    assert "backups are on" in run("--auto-backup-on")
     assert scheduler.job()["EnvironmentVariables"]["GNUPGHOME"] == "/keys"
 
 
 def test_schedule_that_is_not_loaded_is_installed_again(sandbox, scheduler):
     schedule(sandbox)
     scheduler.loaded.unlink()
-    assert "are scheduled" in run("--auto-backup-on")
+    assert "backups are on" in run("--auto-backup-on")
     assert scheduler.loaded.exists()
 
 

@@ -98,7 +98,7 @@ def test_turn_on(menu, scheduler, choices, inputs, interval, push):
     assert environment["SHALLOW_BACKUP_SCHEDULE"] == interval
     assert REMOTE in output
     assert "trufflehog doesn't find" in output
-    assert "Next backup:" in output
+    assert "Next:" in output
 
 
 def test_turn_on_without_a_remote(menu):
