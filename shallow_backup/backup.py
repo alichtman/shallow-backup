@@ -48,9 +48,11 @@ from .utils import (
 
 def get_dotfile_path_pairs(
     backup_dest_path: str, home_path: str
-) -> list[tuple[str, str]]:
-    """Get [(installed dotfile path, backup dest path), ...] for everything to back up."""
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """Get [(installed dotfile path, backup dest path), ...] for everything to back up,
+    and the pairs skipped by a backup condition."""
     dot_path_pairs = []
+    skipped_pairs = []
     for dotfile_path_from_config, options in get_config()[ConfigKeys.DOTFILES].items():
         # Evaluate condition, if specified. Skip if the command doesn't return true.
         condition_success = evaluate_condition(
@@ -58,20 +60,20 @@ def get_dotfile_path_pairs(
             backup_or_reinstall="backup",
             dotfile_path=dotfile_path_from_config,
         )
-        if not condition_success:
-            continue
 
         # Drop trailing slashes, which would make the parent of the destination the
         # destination itself.
         dotfile_path = os.path.normpath(dotfile_path_from_config)
 
         backup_name = to_repo_path(dotfile_path)
-        dot_path_pairs.append(
-            (
-                installed_path(backup_name, home_path),
-                os.path.join(backup_dest_path, backup_name),
-            )
+        path_pair = (
+            installed_path(backup_name, home_path),
+            os.path.join(backup_dest_path, backup_name),
         )
+        if condition_success:
+            dot_path_pairs.append(path_pair)
+        else:
+            skipped_pairs.append(path_pair)
 
     # Copying a folder also copies everything in it, so skip paths inside other folders
     copied_folders = {
@@ -79,11 +81,45 @@ def get_dotfile_path_pairs(
         for source, dest in dot_path_pairs
         if os.path.isdir(source) and not is_excluded_dir(source)
     }
-    return [
-        (source, dest)
-        for source, dest in dot_path_pairs
-        if copied_folders.isdisjoint(Path(dest).parents)
-    ]
+
+    def without_copied_folders(pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
+        return [
+            (source, dest)
+            for source, dest in pairs
+            if copied_folders.isdisjoint(Path(dest).parents)
+        ]
+
+    return without_copied_folders(dot_path_pairs), without_copied_folders(skipped_pairs)
+
+
+def keep_skipped_copies(
+    skipped_pairs: list[tuple[str, str]], backup_path: str, staging: str
+) -> None:
+    """Move the old copy of dotfiles that aren't backed up this run to the new backup.
+
+    A condition may be false on this computer while the dotfile is still in the config,
+    and a dotfile that isn't on this computer may exist on another one.
+    """
+
+    def merge_old(old: Path, new: Path) -> None:
+        # The new copy of the dotfile takes precedence over the old one.
+        if not os.path.lexists(new):
+            replace_path(old, new)
+        elif (
+            old.is_dir()
+            and not old.is_symlink()
+            and new.is_dir()
+            and not new.is_symlink()
+        ):
+            for entry in old.iterdir():
+                merge_old(entry, new / entry.name)
+
+    for _, dest in skipped_pairs:
+        old = Path(dest)
+        if not os.path.lexists(old):
+            continue
+        new = Path(staging, os.path.relpath(old, backup_path))
+        merge_old(old, new)
 
 
 def keep_old_copies(
@@ -128,12 +164,13 @@ def backup_dotfiles(
     if not dry_run and not skip and os.path.exists(backup_dest_path):
         confirm_erase_dir(backup_dest_path)
 
-    dot_path_pairs = get_dotfile_path_pairs(backup_dest_path, home_path)
+    dot_path_pairs, skipped_pairs = get_dotfile_path_pairs(backup_dest_path, home_path)
 
     # Separate dotfiles and dotfolders
     dotfolder_pairs = []
     dotfile_pairs = []
     missing = []
+    missing_pairs = []
     for path_pair in dot_path_pairs:
         source = path_pair[0]
         if os.path.isdir(source):
@@ -142,6 +179,7 @@ def backup_dotfiles(
             dotfile_pairs.append(path_pair)
         else:
             missing.append(contract_home(source))
+            missing_pairs.append(path_pair)
 
     if missing:
         print_path_yellow(Messages.NOT_ON_THIS_COMPUTER, ", ".join(missing))
@@ -176,7 +214,13 @@ def backup_dotfiles(
         )
         keep_old_copies(dot_path_pairs, backup_dest_path, staging)
         if replace_all:
+            keep_skipped_copies(
+                skipped_pairs + missing_pairs, backup_dest_path, staging
+            )
             mkdir_overwrite(backup_dest_path, keep=temp)
+        for _, dest in skipped_pairs + missing_pairs:
+            if os.path.lexists(staged(dest)):
+                replace_path(staged(dest), dest)
         for source, dest in dotfolder_pairs + dotfile_pairs:
             if os.path.relpath(dest, backup_dest_path).split(os.sep)[0] == ".git":
                 report_copy_error(source, Messages.REPLACES_GIT_DIR)

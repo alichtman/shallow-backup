@@ -216,7 +216,7 @@ Give a dotfile a [condition](#conditional-backup-and-reinstallation) to only use
 }
 ```
 
-If you make a full backup, use `--sync-dots` instead of `--backup-dots` to share dotfiles like these. A full backup clears the `dotfiles` folder first, which removes the ones that were skipped on this computer.
+If you make a full backup, use `--sync-dots` instead of `--backup-dots` to share dotfiles like these. A full backup keeps the old copy of dotfiles that are skipped on this computer, but doesn't update it from them.
 
 #### Keep a file out of the repo
 
@@ -438,7 +438,7 @@ Without `manage`, `dotfiles_path` is used, and `shallow-backup` asks you to choo
 - `~/.zshenv`
 - `~/.zshrc`
 
-Any that don't exist on your computer are skipped. If one exists but can't be copied, everything else is still backed up, and the run ends with an error that lists what failed. If an earlier backup has a copy of it, that copy is kept. New defaults aren't added to a config you already have.
+Any that don't exist on your computer are skipped. If one exists but can't be copied, everything else is still backed up, and the run ends with an error that lists what failed. If an earlier backup has a copy of a skipped dotfile, that copy is kept. New defaults aren't added to a config you already have.
 
 If a folder in the list is a git repo itself, its files are backed up, but not its history.
 
