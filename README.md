@@ -275,7 +275,7 @@ An automatic backup includes everything that `--backup-all` does. It commits wit
 - If your commits are signed, signing has to work without a passphrase too.
 - macOS may ask for permission when a backup reads folders like Desktop or Documents, and the backup waits until you answer. Other files need Full Disk Access. The permission belongs to the Python that runs `shallow-backup`, and `--update-schedule` prints its path. Add it in System Settings > Privacy & Security > Full Disk Access. This lets everything that runs with that Python read all of your files, and you may have to do it again after Python is updated.
 - Only one `shallow-backup` can change the backup at a time. An automatic backup waits up to 10 minutes for another one to finish.
-- The output is added to `$XDG_STATE_HOME/shallow-backup/auto-backup.log`, or `~/.local/state/shallow-backup/auto-backup.log`. Once it's bigger than 1 MB, only the newest half is kept. If a scheduled backup fails, you get a notification. To check a backup yourself, run `$ shallow-backup --auto-backup`.
+- The output is added to `$XDG_STATE_HOME/shallow-backup/auto-backup.log`, or `~/.local/state/shallow-backup/auto-backup.log`. Once it's bigger than 1 MB, only the newest half is kept. If a scheduled backup fails, you get a notification with the reason. For the details, run `$ shallow-backup --show-log`. To check a backup yourself, run `$ shallow-backup --auto-backup`.
 
 #### Combine this computer's dotfiles with your repo
 

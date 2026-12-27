@@ -9,6 +9,9 @@ from colorama import Fore, Style
 from .constants import ProjInfo
 from .messages import Messages
 
+# The errors that were printed, for the notification about a failed automatic backup
+printed_errors: list[str] = []
+
 
 def printable(text: str) -> str:
     """Show control characters, so that they can't hide a part of the text."""
@@ -36,6 +39,7 @@ def print_blue_bold(text):
 
 
 def print_red_bold(text):
+    printed_errors.append(text)
     print(Fore.RED + Style.BRIGHT + text + Style.RESET_ALL)
 
 

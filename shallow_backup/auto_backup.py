@@ -24,6 +24,7 @@ from .printing import (
     print_path_yellow,
     print_red_bold,
     print_yellow_bold,
+    printed_errors,
 )
 from .schedule import (
     SCHEDULE_VARIABLE,
@@ -36,7 +37,6 @@ from .schedule import (
 from .state import locked, log_path, read_last_run, release_lock, save_last_run
 from .sync.merge import CONFLICT, FROM_REPO, MERGED
 from .sync.plan import make_plan
-from .utils import contract_home
 
 # Programs that a backup runs. A scheduler's own PATH doesn't have most of them.
 PROGRAMS = (
@@ -55,6 +55,8 @@ PROGRAMS = (
 )
 # When the log gets bigger than this, only the last half of it is kept
 MAX_LOG_SIZE = 1_000_000
+# Notifications only have room for a few lines
+MAX_REASON_LENGTH = 120
 SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
 # Schedulers don't have the variables from the user's shell. These are where shallow-backup, and
 # the programs that it runs, look for their files.
@@ -108,6 +110,7 @@ def start_log_entry(dry_run: bool = False) -> None:
     """Print when the backup started, and keep the log from growing forever."""
     global _run_started
     _run_started = not dry_run
+    printed_errors.clear()
     # Otherwise, the output of git and other programs is logged before ours
     sys.stdout.reconfigure(line_buffering=True)
     log = log_path()
@@ -128,11 +131,15 @@ def report_result():
     global _run_started
     _run_started = False
     exit_code = 1
+    crash = None
     try:
         yield
         exit_code = 0
     except SystemExit as err:
         exit_code = err.code if isinstance(err.code, int) else int(err.code is not None)
+        raise
+    except Exception as err:
+        crash = f"{type(err).__name__}: {err}"
         raise
     finally:
         release_lock()
@@ -141,21 +148,34 @@ def report_result():
             save_last_run(exit_code)
             if exit_code and os.environ.get(SCHEDULE_VARIABLE):
                 notify(
-                    Messages.AUTO_BACKUP_FAILED.format(
-                        path=contract_home(str(log_path()))
-                    )
+                    Messages.AUTO_BACKUP_FAILED_TITLE,
+                    Messages.AUTO_BACKUP_FAILED_DETAILS.format(
+                        reason=failure_reason(crash)
+                    ),
                 )
 
 
-def notify(message: str) -> None:
-    """Show a desktop notification, if that's possible. The log has the details."""
+def failure_reason(crash: str | None) -> str:
+    """One short line. The first error is usually the cause of the others."""
+    error = crash or next(iter(printed_errors), Messages.AUTO_BACKUP_FAILED_UNKNOWN)
+    line = error.strip().partition("\n")[0].removeprefix("ERROR: ")
+    if len(line) > MAX_REASON_LENGTH:
+        return line[: MAX_REASON_LENGTH - 3] + "..."
+    return line
+
+
+def notify(title: str, message: str) -> None:
+    """
+    Show a desktop notification, if that's possible. It has to say what's wrong, because
+    clicking it can't open the log: on macOS, it opens Script Editor.
+    """
     if platform.system() == "Darwin":
         # The text is an argument, so it can't be read as AppleScript
         script = "display notification (item 1 of argv) with title (item 2 of argv)"
         command = ["osascript", "-e", "on run argv", "-e", script, "-e", "end run"]
-        command += [message, "shallow-backup"]
+        command += [message, title]
     else:
-        command = ["notify-send", "shallow-backup", message]
+        command = ["notify-send", "--app-name=shallow-backup", title, message]
     try:
         subprocess.run(command, capture_output=True, timeout=10, check=False)
     except (OSError, subprocess.TimeoutExpired):

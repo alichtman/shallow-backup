@@ -7,11 +7,12 @@ import pytest
 from click.testing import CliRunner
 from git import Repo
 
-from shallow_backup import commit_message
+from shallow_backup import auto_backup, commit_message
 from shallow_backup.auto_backup import (
     MAX_LOG_SIZE,
     VARIABLES,
     XDG_DEFAULTS,
+    failure_reason,
     job_path,
     run_scheduled_backup,
 )
@@ -415,13 +416,25 @@ def test_failures_are_shown(sandbox, scheduler, monkeypatch):
     assert scheduler.notifications() == []  # Only if nobody is looking
     monkeypatch.setenv(SCHEDULE_VARIABLE, "@daily")
     run("--auto-backup", exit_code=1)
-    (notification,) = scheduler.notifications()
-    assert "~/.local/state/shallow-backup/auto-backup.log" in notification
+    reason, details = scheduler.notifications()
+    # The cause, because clicking the notification can't open the log
+    assert "auto-backups" in reason
+    assert "ERROR" not in reason
+    assert details.startswith("Details: shallow-backup --show-log")
     assert read_last_run().exit_code == 1
     # Even if it's a crash
     monkeypatch.setattr(main, "safe_create_config", lambda: 1 / 0)
     run("--auto-backup", exit_code=1)
-    assert len(scheduler.notifications()) == 2
+    assert "ZeroDivisionError: division by zero" in scheduler.notifications()[2]
+
+
+def test_failure_reason(monkeypatch):
+    monkeypatch.setattr(auto_backup, "printed_errors", [])
+    assert failure_reason(None) == "Unknown error"
+    auto_backup.printed_errors += ["ERROR: First\nMore", "Second"]
+    assert failure_reason(None) == "First"
+    assert failure_reason("OSError: disk full") == "OSError: disk full"
+    assert len(failure_reason("long" * 100)) == 120
 
 
 # Backup
