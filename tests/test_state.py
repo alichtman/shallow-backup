@@ -48,8 +48,8 @@ def test_automatic_backup_gives_up_if_another_run_is_open(
         ["--backup-dots"],
         ["--reinstall-dots"],
         ["--sync-dots"],
-        ["--update-schedule"],
-        ["--remove-schedule"],
+        ["--auto-backup-on"],
+        ["--auto-backup-off"],
         ["--destroy-backup"],
         ["full menu"],
         ["dotfiles menu"],
@@ -57,7 +57,7 @@ def test_automatic_backup_gives_up_if_another_run_is_open(
 )
 def test_runs_that_change_something_wait(sandbox, other_run, monkeypatch, args):
     settings = {"auto-backups": {"schedule": "@daily"}}
-    if args == ["--remove-schedule"]:
+    if args == ["--auto-backup-off"]:
         agents = sandbox.home / "Library" / "LaunchAgents"
         agents.mkdir(parents=True)
         (agents / "com.github.alichtman.shallow-backup.plist").touch()

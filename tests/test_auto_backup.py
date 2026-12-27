@@ -180,7 +180,7 @@ def test_clean_title(output, title):
 
 def schedule(sandbox, interval="0 9 * * *", *args, exit_code=0):
     configure(sandbox, **{"auto-backups": {"schedule": interval}})
-    return run("--update-schedule", *args, exit_code=exit_code)
+    return run("--auto-backup-on", *args, exit_code=exit_code)
 
 
 def plist_path(sandbox):
@@ -188,8 +188,8 @@ def plist_path(sandbox):
     return sandbox.home / "Library" / "LaunchAgents" / name
 
 
-def test_update_schedule(sandbox, scheduler):
-    assert "aren't scheduled" in run("--update-schedule")
+def test_turn_on(sandbox, scheduler):
+    assert "no schedule in" in run("--auto-backup-on", exit_code=1)
     assert "every day at 9:00" in schedule(sandbox, "0 9 * * *", "--dry-run")
     assert scheduler.changes() == []
     assert not plist_path(sandbox).exists()
@@ -209,41 +209,39 @@ def test_update_schedule(sandbox, scheduler):
     assert plist_path(sandbox).read_bytes() == scheduler.loaded.read_bytes()
 
     before = scheduler.changes()
-    assert "already matches" in run("--update-schedule")
+    assert "already matches" in run("--auto-backup-on")
     assert scheduler.changes() == before
 
     schedule(sandbox, "@hourly")
     assert scheduler.job()["StartCalendarInterval"] == [{"Minute": 0}]
 
     configure(sandbox, **{"auto-backups": {}})
-    assert "Would have removed" in run("--update-schedule", "--dry-run")
-    assert scheduler.loaded.exists()
-    run("--update-schedule")
-    assert not scheduler.loaded.exists()
-    assert not plist_path(sandbox).exists()
+    before = scheduler.changes()
+    assert "--auto-backup-off" in run("--auto-backup-on", exit_code=1)
+    assert scheduler.changes() == before
 
 
-def test_update_schedule_after_the_environment_changed(sandbox, scheduler, monkeypatch):
+def test_turn_on_after_the_environment_changed(sandbox, scheduler, monkeypatch):
     schedule(sandbox)
     monkeypatch.setenv("GNUPGHOME", "/keys")
-    assert "are scheduled" in run("--update-schedule")
+    assert "are scheduled" in run("--auto-backup-on")
     assert scheduler.job()["EnvironmentVariables"]["GNUPGHOME"] == "/keys"
 
 
 def test_schedule_that_is_not_loaded_is_installed_again(sandbox, scheduler):
     schedule(sandbox)
     scheduler.loaded.unlink()
-    assert "are scheduled" in run("--update-schedule")
+    assert "are scheduled" in run("--auto-backup-on")
     assert scheduler.loaded.exists()
 
 
-def test_remove_schedule(sandbox, scheduler):
-    assert "aren't scheduled" in run("--remove-schedule")
+def test_turn_off(sandbox, scheduler):
+    assert "aren't scheduled" in run("--auto-backup-off")
     schedule(sandbox)
     config = sandbox.config_path.read_bytes()
-    run("--remove-schedule", "--dry-run")
+    run("--auto-backup-off", "--dry-run")
     assert scheduler.loaded.exists()
-    run("--remove-schedule")
+    run("--auto-backup-off")
     assert not scheduler.loaded.exists()
     assert not plist_path(sandbox).exists()
     assert sandbox.config_path.read_bytes() == config
@@ -252,7 +250,7 @@ def test_remove_schedule(sandbox, scheduler):
 def test_remove_a_schedule_that_is_not_loaded(sandbox, scheduler):
     schedule(sandbox)
     scheduler.loaded.unlink()
-    run("--remove-schedule")
+    run("--auto-backup-off")
     assert not plist_path(sandbox).exists()
 
 
@@ -432,7 +430,7 @@ def test_job_path(monkeypatch):
 )
 def test_invalid_settings(sandbox, scheduler, settings):
     configure(sandbox, **{"auto-backups": settings})
-    assert "ERROR" in run("--update-schedule", exit_code=1)
+    assert "ERROR" in run("--auto-backup-on", exit_code=1)
     assert scheduler.changes() == []
 
 
@@ -440,7 +438,7 @@ def test_unknown_setting_keeps_the_schedule(sandbox, scheduler):
     schedule(sandbox)
     before = scheduler.changes()
     configure(sandbox, **{"auto-backups": {"interval": "@daily"}})
-    for flag in ("--update-schedule", "--auto-backup"):
+    for flag in ("--auto-backup-on", "--auto-backup"):
         assert "unknown settings: interval" in run(flag, exit_code=1)
     assert scheduler.changes() == before
 
@@ -669,7 +667,7 @@ def test_not_configured(backup):
     del config["auto-backups"]
     backup.config_path.write_text(json.dumps(config))
     (backup.home / ".zshrc").write_text("2")
-    assert "--remove-schedule" in run("--auto-backup", exit_code=1)
+    assert "--auto-backup-off" in run("--auto-backup", exit_code=1)
     assert (backup.dotfiles / ".zshrc").read_text() == "1"
 
 

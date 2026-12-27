@@ -302,7 +302,7 @@ class Messages:
     )
     AUTO_BACKUPS_NOT_CONFIGURED = (
         "ERROR: Not backing up, because auto-backups isn't in the config.\n"
-        "If they were turned off for all of your computers, run --remove-schedule to stop "
+        "If they were turned off for all of your computers, run --auto-backup-off to stop "
         "them here too."
     )
     AUTO_BACKUP_STARTED = "\nAutomatic backup started at {time}"
@@ -366,7 +366,7 @@ class Messages:
     )
     SCHEDULE_LOST = (
         "The old schedule couldn't be put back, so automatic backups are off on this "
-        "computer. To try again, run --update-schedule."
+        "computer. To try again, run --auto-backup-on."
     )
     SCHEDULED = (
         "Automatic backups are scheduled on this computer, with {scheduler}: {schedule}"
@@ -376,9 +376,11 @@ class Messages:
         "Automatic backups are off on this computer. The config wasn't changed."
     )
     SCHEDULE_UP_TO_DATE = "The schedule on this computer already matches the config."
-    NOT_SCHEDULED = (
-        "Automatic backups aren't scheduled on this computer. To schedule them, add "
-        "auto-backups to {path}, and run --update-schedule."
+    NOT_SCHEDULED = "Automatic backups aren't scheduled on this computer."
+    NO_SCHEDULE = (
+        "ERROR: There's no schedule in {path}. Choose Automatic backups in the menu, or add "
+        'this to it:\n"auto-backups": {{"schedule": "0 9 * * *"}}\n'
+        "To turn them off on this computer, use --auto-backup-off."
     )
     SCHEDULE_MACOS_NOTE = (
         "macOS may ask for permission, or stop backups from reading some files. If they "
@@ -396,7 +398,7 @@ class Messages:
     )
     RUN_WORKED = "The scheduled backup works."
     RUN_DID_NOT_START = (
-        "ERROR: The scheduled backup didn't start, or was stopped. Run --update-schedule if "
+        "ERROR: The scheduled backup didn't start, or was stopped. Run --auto-backup-on if "
         "you moved shallow-backup. The log may have the reason: {path}"
     )
     NO_LOG = "There's no log yet. It will be in:"
@@ -418,7 +420,7 @@ class Messages:
     STATE_OFF = "off"
     STATE_NOT_INSTALLED = "not installed on this computer"
     STATE_NOT_INSTALLED_ERROR = (
-        "ERROR: Automatic backups aren't installed on this computer. Run --update-schedule "
+        "ERROR: Automatic backups aren't installed on this computer. Run --auto-backup-on "
         "first."
     )
     STATE_NOT_SUPPORTED = "not supported on this computer"
@@ -458,7 +460,7 @@ class Messages:
     )
     TURNED_OFF_EVERYWHERE = (
         "Removed auto-backups from the config. Once your other computers have this config, "
-        "their backups fail until you run --remove-schedule there."
+        "their backups fail until you run --auto-backup-off there."
     )
     NOTHING_CHANGED = "Nothing was changed."
     CONFIG_RESTORED = "The config was put back as it was."

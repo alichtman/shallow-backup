@@ -10,11 +10,11 @@ from .ai import TOOLS
 from .auto_backup import (
     limit_run_time,
     prepare_auto_backup,
-    remove_schedule,
     report_result,
     show_logs,
     start_log_entry,
-    update_schedule,
+    turn_off,
+    turn_on,
 )
 from .auto_backup_menu import automatic_backups_menu
 from .backup import (
@@ -383,8 +383,8 @@ HELP_SECTIONS = {
         "destroy_backup",
     ),
     "Automatic backups": (
-        "update_schedule_flag",
-        "remove_schedule_flag",
+        "auto_backup_on",
+        "auto_backup_off",
         "show_logs_flag",
         "auto_backup",
     ),
@@ -541,18 +541,16 @@ class CommandWithSections(click.Command):
     "--destroy-backup", is_flag=True, default=False, help="Delete the backup directory."
 )
 @click.option(
-    "--update-schedule",
-    "update_schedule_flag",
+    "--auto-backup-on",
     is_flag=True,
     default=False,
-    help="Make the schedule on this computer match auto-backups in the config.",
+    help="Turn on automatic backups on this computer, or apply changes to their schedule in the config.",
 )
 @click.option(
-    "--remove-schedule",
-    "remove_schedule_flag",
+    "--auto-backup-off",
     is_flag=True,
     default=False,
-    help="Stop automatic backups on this computer. Doesn't change the config.",
+    help="Turn off automatic backups on this computer. Doesn't change the config.",
 )
 @click.option(
     "--show-logs",
@@ -616,8 +614,8 @@ def cli(
     sync_dots,
     ai_tool,
     no_ai,
-    update_schedule_flag,
-    remove_schedule_flag,
+    auto_backup_on,
+    auto_backup_off,
     show_logs_flag,
     remote,
     verbose,
@@ -662,8 +660,8 @@ def cli(
                 "--sync-dots": sync_dots,
                 "--restore-dots-from-repo": restore_dots_from_repo,
                 "--auto-backup": auto_backup,
-                "--update-schedule": update_schedule_flag,
-                "--remove-schedule": remove_schedule_flag,
+                "--auto-backup-on": auto_backup_on,
+                "--auto-backup-off": auto_backup_off,
                 "--show-logs": show_logs_flag,
                 "--add-dot": add_dot,
                 "--edit": edit,
@@ -686,10 +684,10 @@ def cli(
     check_if_config_upgrade_needed()
     check_insecure_config_permissions()
 
-    if update_schedule_flag:
-        sys.exit(update_schedule(dry_run))
-    if remove_schedule_flag:
-        sys.exit(remove_schedule(dry_run))
+    if auto_backup_on:
+        sys.exit(turn_on(dry_run))
+    if auto_backup_off:
+        sys.exit(turn_off(dry_run))
     if show_logs_flag:
         sys.exit(show_logs())
 

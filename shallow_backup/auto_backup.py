@@ -1,5 +1,5 @@
 """
-Automatic backups: --auto-backup backs up without asking anything, and --update-schedule
+Automatic backups: --auto-backup backs up without asking anything, and --auto-backup-on
 makes the operating system run it. Both use auto-backups in the config.
 """
 
@@ -269,18 +269,17 @@ def exit_code_of(change: Callable[[], None]) -> int:
     return 0
 
 
-def update_schedule(dry_run: bool = False) -> int:
+def turn_on(dry_run: bool = False) -> int:
     """
-    Make the schedule on this computer match the config.
+    Install the schedule from the config on this computer, or change it to match.
     :return: Exit code
     """
 
-    def update():
+    def install():
         scheduler = get_scheduler()
         settings = get_settings(get_config())
         if not (settings and settings.interval):
-            remove(scheduler, dry_run)
-            return
+            raise AutoBackupError(Messages.NO_SCHEDULE.format(path=get_config_path()))
         job = make_job(settings.interval)
         scheduler.check(job)
         if scheduler.is_installed(job):
@@ -292,24 +291,25 @@ def update_schedule(dry_run: bool = False) -> int:
         else:
             schedule(scheduler, settings.interval)
 
-    return exit_code_of(update)
+    return exit_code_of(install)
 
 
-def remove(scheduler: Scheduler, dry_run: bool) -> None:
-    if not scheduler.has_leftovers():
-        print_blue_bold(Messages.NOT_SCHEDULED.format(path=get_config_path()))
-    elif dry_run:
-        print_yellow_bold(Messages.DRY_RUN_UNSCHEDULE)
-    else:
-        unschedule(scheduler)
-
-
-def remove_schedule(dry_run: bool = False) -> int:
+def turn_off(dry_run: bool = False) -> int:
     """
     Stop automatic backups on this computer, without changing the config.
     :return: Exit code
     """
-    return exit_code_of(lambda: remove(get_scheduler(), dry_run))
+
+    def remove():
+        scheduler = get_scheduler()
+        if not scheduler.has_leftovers():
+            print_blue_bold(Messages.NOT_SCHEDULED)
+        elif dry_run:
+            print_yellow_bold(Messages.DRY_RUN_UNSCHEDULE)
+        else:
+            unschedule(scheduler)
+
+    return exit_code_of(remove)
 
 
 def describe_schedule() -> str:

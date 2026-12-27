@@ -246,21 +246,31 @@ To do it without the menu, add this to the config with `$ shallow-backup --edit`
 }
 ```
 
-`schedule` uses [crontab syntax](https://crontab.guru). This one is every day at 9:00. `@reboot` isn't supported, and neither are schedules that versions of cron don't agree on. To install the schedule on this computer, run:
+`schedule` uses [crontab syntax](https://crontab.guru):
+
+| `schedule` | Backs up |
+|---|---|
+| `0 * * * *` | Every hour |
+| `0 9 * * *` | Every day at 9:00 |
+| `0 9,18 * * *` | Every day at 9:00 and 18:00 |
+| `0 9 * * mon-fri` | On weekdays at 9:00 |
+| `0 20 * * sun` | On Sundays at 20:00 |
+
+`@reboot` isn't supported, and neither are schedules that versions of cron don't agree on. To turn on automatic backups on this computer, run:
 
 ```bash
-$ shallow-backup --update-schedule
+$ shallow-backup --auto-backup-on
 ```
 
 This uses launchd on macOS. Linux isn't supported yet, but you can schedule `$ shallow-backup --auto-backup` yourself.
 
-The schedule includes your `PATH` and variables like `GNUPGHOME`, because launchd doesn't have the ones from your shell. Run `--update-schedule` again whenever you change those or `schedule`, or move `shallow-backup`.
+The schedule includes your `PATH` and variables like `GNUPGHOME`, because launchd doesn't have the ones from your shell. Run `--auto-backup-on` again whenever you change those or `schedule`, or move `shallow-backup`.
 
 | To | Run |
 |---|---|
 | Show the logs of automatic backups | `--show-logs` |
-| Stop automatic backups on this computer | `--remove-schedule` |
-| Stop them on all of your computers | Remove `auto-backups` from the config, and run `--remove-schedule` on each one. Until you do, backups there fail once they have the new config. |
+| Turn off automatic backups on this computer | `--auto-backup-off` |
+| Turn them off on all of your computers | Remove `auto-backups` from the config, and run `--auto-backup-off` on each one. Until you do, backups there fail once they have the new config. |
 
 To test the schedule, choose **Back up now** in the menu. It runs the backup through the scheduler, and says whether it worked.
 
@@ -273,7 +283,7 @@ An automatic backup includes everything that `--backup-all` does. It commits wit
 - It doesn't back up if you pulled changes from another computer without installing them, because that would undo them. Use `--sync-dots` instead of `git pull`.
 - Pushing has to work without a password or passphrase. Only the `ssh-agent` that comes with macOS is available, not one that your shell starts.
 - If your commits are signed, signing has to work without a passphrase too.
-- macOS may ask for permission when a backup reads folders like Desktop or Documents, and the backup waits for your answer, for up to 15 minutes. Other files need Full Disk Access. The permission belongs to the Python that runs `shallow-backup`, and `--update-schedule` prints its path. Add it in System Settings > Privacy & Security > Full Disk Access. This lets everything that runs with that Python read all of your files, and you may have to do it again after Python is updated.
+- macOS may ask for permission when a backup reads folders like Desktop or Documents, and the backup waits for your answer, for up to 15 minutes. Other files need Full Disk Access. The permission belongs to the Python that runs `shallow-backup`, and `--auto-backup-on` prints its path. Add it in System Settings > Privacy & Security > Full Disk Access. This lets everything that runs with that Python read all of your files, and you may have to do it again after Python is updated.
 - Only one `shallow-backup` can change the backup at a time. An automatic backup waits up to 10 minutes for another one to finish. If a scheduled backup takes over 15 minutes after that, it's stopped and counts as failed.
 - The output is added to `$XDG_STATE_HOME/shallow-backup/auto-backup.log`, or `~/.local/state/shallow-backup/auto-backup.log`. Once it's bigger than 1 MB, only the newest half is kept. If a scheduled backup fails, you get a notification with the reason. For the details, run `$ shallow-backup --show-logs`, which opens the logs in your `$PAGER`. To check a backup yourself, run `$ shallow-backup --auto-backup`.
 
@@ -594,10 +604,10 @@ Set up:
   --destroy-backup                Delete the backup directory.
 
 Automatic backups:
-  --update-schedule  Make the schedule on this computer match auto-backups in
-                     the config.
-  --remove-schedule  Stop automatic backups on this computer. Doesn't change
-                     the config.
+  --auto-backup-on   Turn on automatic backups on this computer, or apply
+                     changes to their schedule in the config.
+  --auto-backup-off  Turn off automatic backups on this computer. Doesn't
+                     change the config.
   --show-logs        Show the logs of automatic backups.
   --auto-backup      Back up and commit without asking anything. Used by the
                      schedule.

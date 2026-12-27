@@ -236,7 +236,7 @@ def test_turn_off_here(installed, scheduler):
 
 
 def test_turn_off_everywhere(installed, scheduler):
-    assert "--remove-schedule" in installed(OFF_EVERYWHERE, YES)
+    assert "--auto-backup-off" in installed(OFF_EVERYWHERE, YES)
     assert not scheduler.loaded.exists()
     assert installed.settings() is None
 
