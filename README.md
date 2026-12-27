@@ -20,7 +20,6 @@ I use it to manage [my dotfiles](https://github.com/alichtman/dotfiles).
 # Contents
 
 - [Why?](#why)
-- [Supported Operating Systems](#supported-operating-systems)
 - [Installation](#installation)
   - [Method 1: `pipx`](#method-1-pipx)
   - [Method 2: `uv`](#method-2-uv)
@@ -50,6 +49,7 @@ I use it to manage [my dotfiles](https://github.com/alichtman/dotfiles).
 - [Secrets and safety](#secrets-and-safety)
 - [Command reference](#command-reference)
 - [`zsh` Completions](#zsh-completions)
+- [Supported Operating Systems](#supported-operating-systems)
 - [Want to Contribute?](#want-to-contribute)
 
 ### Why?
@@ -59,10 +59,6 @@ I use it to manage [my dotfiles](https://github.com/alichtman/dotfiles).
 - You can [use different dotfiles on different computers](#different-dotfiles-on-macos-and-linux).
 - Package installations are saved as short lists.
 - Every commit is scanned for secrets, and `--dry-run` shows what a command would do.
-
-### Supported Operating Systems
-
-`shallow-backup` is fully supported on macOS and Linux, but not on Windows. On Windows, use it in [WSL](https://learn.microsoft.com/windows/wsl/install), and install it like on Linux. It backs up the dotfiles in your WSL home directory, not your Windows apps, fonts or settings.
 
 ### Installation
 
@@ -589,6 +585,10 @@ Other options:
 ### `zsh` Completions
 
 Available in [`zsh-users/zsh-completions`](https://github.com/zsh-users/zsh-completions/blob/master/src/_shallow-backup). Follow the [installation instructions here](https://github.com/zsh-users/zsh-completions/tree/master#using-zsh-frameworks).
+
+### Supported Operating Systems
+
+`shallow-backup` is fully supported on macOS and Linux, but not on Windows. On Windows, use it in [WSL](https://learn.microsoft.com/windows/wsl/install), and install it like on Linux. It backs up the dotfiles in your WSL home directory, not your Windows apps, fonts or settings.
 
 ### Want to Contribute?
 
