@@ -240,11 +240,19 @@ def schedule(scheduler: Scheduler, interval: str) -> None:
         was_installed = scheduler.is_installed()
         try:
             scheduler.install(make_job(interval))
-        except AutoBackupError as err:
-            if was_installed and not scheduler.is_installed():
-                raise AutoBackupError(f"{err}\n{Messages.SCHEDULE_LOST}") from err
+        except BaseException as err:  # Ctrl-C can also interrupt putting it back
+            if was_installed and is_lost(scheduler):
+                message = f"{err}\n{Messages.SCHEDULE_LOST}".strip()
+                raise AutoBackupError(message) from err
             raise
     print_schedule(scheduler, Messages.SCHEDULED, interval)
+
+
+def is_lost(scheduler: Scheduler) -> bool:
+    try:
+        return not scheduler.is_installed()
+    except AutoBackupError:
+        return True
 
 
 def unschedule(scheduler: Scheduler) -> None:

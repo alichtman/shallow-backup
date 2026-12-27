@@ -130,10 +130,13 @@ class LaunchdScheduler:
             time.sleep(0.1)
 
     def write_plist(self, contents: bytes) -> None:
-        self.plist.parent.mkdir(parents=True, exist_ok=True)
         new = self.plist.with_suffix(".new")
-        new.write_bytes(contents)
-        new.replace(self.plist)
+        try:
+            self.plist.parent.mkdir(parents=True, exist_ok=True)
+            new.write_bytes(contents)
+            new.replace(self.plist)
+        except OSError as err:
+            raise self.error(err) from err
 
     # The interface in job.py
 
