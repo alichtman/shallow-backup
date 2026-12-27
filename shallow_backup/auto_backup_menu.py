@@ -147,10 +147,8 @@ def confirm_and_schedule(
 ) -> None:
     """Show what will change, then save the settings and install the schedule."""
     config = get_config()
-    old = config.get(ConfigKeys.AUTO_BACKUPS)
     new = {
-        **(old or {}),
-        ConfigKeys.AUTO_BACKUPS_INTERVAL: settings.interval,
+        ConfigKeys.AUTO_BACKUPS_SCHEDULE: settings.interval,
         ConfigKeys.AUTO_BACKUPS_PUSH: settings.push,
     }
     config_changes = get_settings(config) != settings

@@ -290,9 +290,13 @@ class Messages:
 
     # Automatic backups
     AUTO_BACKUPS_INVALID = (
-        'ERROR: auto-backups in the config has to look like {"interval": "0 9 * * *"}'
+        'ERROR: auto-backups in the config has to look like {"schedule": "0 9 * * *"}'
     )
-    AUTO_BACKUPS_INVALID_INTERVAL = "ERROR: The interval of automatic backups isn't valid crontab syntax: {interval}"
+    AUTO_BACKUPS_UNKNOWN = (
+        "ERROR: auto-backups in the config has unknown settings: {unknown}\n"
+        "It can have: {known}"
+    )
+    AUTO_BACKUPS_INVALID_INTERVAL = "ERROR: The schedule of automatic backups isn't valid crontab syntax: {interval}"
     AUTO_BACKUPS_INVALID_PUSH = (
         "ERROR: auto-push-to-remote in the config has to be true or false, not: {value}"
     )
@@ -336,18 +340,18 @@ class Messages:
     # Schedule
     REBOOT_NOT_SUPPORTED = (
         "ERROR: @reboot isn't supported, because the schedule only runs while you're "
-        "logged in. Use an interval like @hourly instead."
+        "logged in. Use a schedule like @hourly instead."
     )
     AMBIGUOUS_DAYS = (
-        "ERROR: Versions of cron don't agree on what this interval means, because it has a "
+        "ERROR: Versions of cron don't agree on what this schedule means, because it has a "
         "* in the day or the weekday, and both are set: {interval}\nUse a list or a range "
         "instead, like 1-31/2 instead of */2."
     )
     INTERVAL_NEVER_RUNS = (
-        "ERROR: This interval is on a day that doesn't exist: {interval}"
+        "ERROR: This schedule is on a day that doesn't exist: {interval}"
     )
     TOO_MANY_ENTRIES = (
-        "ERROR: launchd needs {count} entries for this interval, and the limit is {limit}: "
+        "ERROR: launchd needs {count} entries for this schedule, and the limit is {limit}: "
         "{interval}\nUse a simpler one, like */10 instead of */5."
     )
     SCHEDULER_NOT_SUPPORTED = (
@@ -424,7 +428,7 @@ class Messages:
     CHOOSE_HOW_OFTEN = "How often should it back up?"
     ENTER_TIME = "At what time? Use 24 hours, like 21:30. Press Enter for {default}."
     INVALID_TIME = "ERROR: That isn't a time like 9:00 or 21:30."
-    ENTER_INTERVAL = "Enter an interval in crontab syntax. See https://crontab.guru."
+    ENTER_INTERVAL = "Enter a schedule in crontab syntax. See https://crontab.guru."
     ENTER_INTERVAL_DEFAULT = "Press Enter for {default}."
     PUSH_WARNING = (
         "Automatic backups are committed without asking. If they're also pushed, nobody "

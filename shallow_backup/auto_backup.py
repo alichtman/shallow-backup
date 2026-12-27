@@ -93,7 +93,15 @@ def get_settings(config: dict) -> Settings | None:
         return None
     if not isinstance(settings, dict):
         raise AutoBackupError(Messages.AUTO_BACKUPS_INVALID)
-    interval = settings.get(ConfigKeys.AUTO_BACKUPS_INTERVAL)
+    # Otherwise, a typo would turn off the schedule
+    known = {ConfigKeys.AUTO_BACKUPS_SCHEDULE, ConfigKeys.AUTO_BACKUPS_PUSH}
+    if unknown := settings.keys() - known:
+        raise AutoBackupError(
+            Messages.AUTO_BACKUPS_UNKNOWN.format(
+                unknown=", ".join(sorted(unknown)), known=", ".join(sorted(known))
+            )
+        )
+    interval = settings.get(ConfigKeys.AUTO_BACKUPS_SCHEDULE)
     if interval is not None:
         interval = parse_interval(interval).text
     push = settings.get(ConfigKeys.AUTO_BACKUPS_PUSH, False)

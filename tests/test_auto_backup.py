@@ -187,7 +187,7 @@ def test_job_path_includes_ai_tools(sandbox, tmp_path, monkeypatch):
 
 
 def schedule(sandbox, interval="0 9 * * *", *args, exit_code=0):
-    configure(sandbox, **{"auto-backups": {"interval": interval}})
+    configure(sandbox, **{"auto-backups": {"schedule": interval}})
     return run("--update-schedule", *args, exit_code=exit_code)
 
 
@@ -421,16 +421,25 @@ def test_job_path_leaves_out_unneeded_directories(sandbox, monkeypatch):
     "settings",
     [
         "@daily",
-        {"interval": "daily"},
-        {"interval": 5},
-        {"interval": "@daily", "auto-push-to-remote": "yes"},
-        {"interval": "*/5 0-22 * * mon-sat"},  # Too many launchd entries
+        {"schedule": "daily"},
+        {"schedule": 5},
+        {"schedule": "@daily", "auto-push-to-remote": "yes"},
+        {"schedule": "*/5 0-22 * * mon-sat"},  # Too many launchd entries
     ],
 )
 def test_invalid_settings(sandbox, scheduler, settings):
     configure(sandbox, **{"auto-backups": settings})
     assert "ERROR" in run("--update-schedule", exit_code=1)
     assert scheduler.changes() == []
+
+
+def test_unknown_setting_keeps_the_schedule(sandbox, scheduler):
+    schedule(sandbox)
+    before = scheduler.changes()
+    configure(sandbox, **{"auto-backups": {"interval": "@daily"}})
+    for flag in ("--update-schedule", "--auto-backup"):
+        assert "unknown settings: interval" in run(flag, exit_code=1)
+    assert scheduler.changes() == before
 
 
 def test_failures_are_shown(sandbox, scheduler, monkeypatch):

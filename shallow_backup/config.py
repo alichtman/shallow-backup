@@ -43,7 +43,7 @@ class ConfigKeys:
     AI_TOOL = "ai_tool"
     AUTO_BACKUPS = "auto-backups"
     # Options of AUTO_BACKUPS
-    AUTO_BACKUPS_INTERVAL = "interval"
+    AUTO_BACKUPS_SCHEDULE = "schedule"
     AUTO_BACKUPS_PUSH = "auto-push-to-remote"
     LOWEST_SUPPORTED_VERSION = "lowest_supported_version"
 

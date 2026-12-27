@@ -241,12 +241,12 @@ To do it without the menu, add this to the config with `$ shallow-backup --edit`
 
 ```json
 "auto-backups": {
-	"interval": "0 9 * * *",
+	"schedule": "0 9 * * *",
 	"auto-push-to-remote": false
 }
 ```
 
-`interval` uses [crontab syntax](https://crontab.guru). This one is every day at 9:00. `@reboot` isn't supported, and neither are intervals that versions of cron don't agree on. To install the schedule on this computer, run:
+`schedule` uses [crontab syntax](https://crontab.guru). This one is every day at 9:00. `@reboot` isn't supported, and neither are schedules that versions of cron don't agree on. To install the schedule on this computer, run:
 
 ```bash
 $ shallow-backup --update-schedule
@@ -254,7 +254,7 @@ $ shallow-backup --update-schedule
 
 This uses launchd on macOS. Linux isn't supported yet, but you can schedule `$ shallow-backup --auto-backup` yourself.
 
-The schedule includes your `PATH` and variables like `GNUPGHOME`, because launchd doesn't have the ones from your shell. Run `--update-schedule` again whenever you change those or the interval, install an AI tool, or move `shallow-backup`.
+The schedule includes your `PATH` and variables like `GNUPGHOME`, because launchd doesn't have the ones from your shell. Run `--update-schedule` again whenever you change those or `schedule`, install an AI tool, or move `shallow-backup`.
 
 | To | Run |
 |---|---|

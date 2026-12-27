@@ -92,7 +92,7 @@ def state(menu, scheduler):
 @pytest.mark.parametrize("push", [True, False])
 def test_turn_on(menu, scheduler, choices, inputs, interval, push):
     output = menu(TURN_ON, *choices, YES if push else NO, YES, inputs=inputs)
-    assert menu.settings() == {"interval": interval, "auto-push-to-remote": push}
+    assert menu.settings() == {"schedule": interval, "auto-push-to-remote": push}
     environment = scheduler.job()["EnvironmentVariables"]
     assert environment["SHALLOW_BACKUP_SCHEDULE"] == interval
     assert REMOTE in output
@@ -140,7 +140,7 @@ def test_ctrl_c_while_typing(menu, scheduler, monkeypatch):
 
 
 def test_use_the_schedule_in_the_config(menu, scheduler):
-    set_config(menu, {"interval": "0 9 * * *", "auto-push-to-remote": True})
+    set_config(menu, {"schedule": "0 9 * * *", "auto-push-to-remote": True})
     before = menu.sandbox.config_path.read_bytes()
     output = menu(USE_CONFIG, NO)
     assert REMOTE in output  # Also warns here, because this turns on pushes
@@ -151,9 +151,9 @@ def test_use_the_schedule_in_the_config(menu, scheduler):
 
 
 def test_new_schedule_for_all_computers(menu, scheduler):
-    set_config(menu, {"interval": "0 9 * * *", "other": 1})
+    set_config(menu, {"schedule": "0 9 * * *"})
     menu(NEW_SCHEDULE, HOURLY, NO, YES)
-    expected = {"interval": "0 * * * *", "other": 1, "auto-push-to-remote": False}
+    expected = {"schedule": "0 * * * *", "auto-push-to-remote": False}
     assert menu.settings() == expected
 
 
@@ -171,10 +171,10 @@ def test_change(installed, scheduler):
     menu = installed
     menu(CHANGE, DAILY, YES, YES, inputs=["10:15"])
     menu(CHANGE, DAILY, YES, YES, inputs=[""])
-    assert menu.settings() == {"interval": "15 10 * * *", "auto-push-to-remote": True}
+    assert menu.settings() == {"schedule": "15 10 * * *", "auto-push-to-remote": True}
     menu(CHANGE, CUSTOM, NO, YES, inputs=["0 9 * * 1"])
     menu(CHANGE, CUSTOM, NO, YES, inputs=[""])
-    assert menu.settings()["interval"] == "0 9 * * 1"
+    assert menu.settings()["schedule"] == "0 9 * * 1"
     entry = {"Weekday": 1, "Hour": 9, "Minute": 0}
     assert scheduler.job()["StartCalendarInterval"] == [entry]
 
@@ -191,7 +191,7 @@ def test_change_starts_from_the_current_values(
     installed, monkeypatch, interval, push, expected
 ):
     menu = installed
-    set_config(menu, {"interval": interval, "auto-push-to-remote": push})
+    set_config(menu, {"schedule": interval, "auto-push-to-remote": push})
     chosen = iter([MENU.strip(), CHANGE, HOURLY, YES, NO])
     selected = []
 
@@ -300,13 +300,13 @@ def test_unsupported_system(menu, monkeypatch):
 def test_states(installed, scheduler):
     describe = auto_backup.describe_schedule
     assert describe() == "every day at 9:00"
-    set_config(installed, {"interval": "@hourly"})
+    set_config(installed, {"schedule": "@hourly"})
     assert describe() == "every day at 9:00, but different in the config"
     set_config(installed, None)
     assert describe() == "every day at 9:00, but not in the config"
     installed(OFF_HERE)
     assert describe() == "off"
-    set_config(installed, {"interval": "@hourly"})
+    set_config(installed, {"schedule": "@hourly"})
     assert describe() == "not installed on this computer"
-    set_config(installed, {"interval": "nonsense"})
+    set_config(installed, {"schedule": "nonsense"})
     assert "error" in describe()
