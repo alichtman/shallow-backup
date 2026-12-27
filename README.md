@@ -25,6 +25,7 @@ I use it to manage [my dotfiles](https://github.com/alichtman/dotfiles).
   - [Method 2: `uv`](#method-2-uv)
   - [Method 3: Install From Source](#method-3-install-from-source)
   - [Dependencies](#dependencies)
+  - [Windows](#windows)
 - [Getting Started](#getting-started)
   - [Back up your dotfiles](#back-up-your-dotfiles)
   - [Set up another computer](#set-up-another-computer)
@@ -90,6 +91,10 @@ $ uv tool install .
 ```bash
 $ brew install pre-commit trufflehog
 ```
+
+#### Windows
+
+`shallow-backup` doesn't run on Windows itself. Use it in [WSL](https://learn.microsoft.com/windows/wsl/install), where you can install it like on Linux. It backs up the dotfiles in your WSL home directory, not your Windows apps, fonts or settings.
 
 ### Getting Started
 
