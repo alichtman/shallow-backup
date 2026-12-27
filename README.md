@@ -190,7 +190,7 @@ The first time you sync a computer, there is no record of the last sync, so `sha
 "ai_tool": "claude"
 ```
 
-Use `"claude"`, `"codex"`, `"muse"`, or `false` to never use AI. `--ai-tool` and `--no-ai` override it for one sync.
+To change it, pick "Change AI tool" in the menu. `ai_tool` can be `"claude"`, `"codex"`, `"muse"`, or `false` to never use AI. `--ai-tool` and `--no-ai` override it for one sync. Automatic backups also use this tool, to [write commit titles](#back-up-automatically).
 
 The tool runs in a temporary directory with copies of only the files that need a review. Those copies are sent to the tool's provider. Files that look private (like `.ssh`) or where `trufflehog` finds a possible secret are left out, but no scan finds everything, so check the list before you start the tool. It isn't used if only one side changed.
 
@@ -240,10 +240,11 @@ Make your first backup yourself, so that you can check what's in it. Then add th
 $ shallow-backup --update-schedule
 ```
 
-This adds a line to your crontab, and doesn't change the rest of it. The line includes your `PATH` and variables like `GNUPGHOME`, because cron doesn't have the ones from your shell. Run it again whenever you change those or the interval, or move `shallow-backup`. To stop automatic backups, remove `auto-backups` from the config and run it again. If your computers share the config, run it on each one that should back up automatically.
+This adds a line to your crontab, and doesn't change the rest of it. The line includes your `PATH` and variables like `GNUPGHOME`, because cron doesn't have the ones from your shell. Run it again whenever you change those or the interval, install an AI tool, or move `shallow-backup`. To stop automatic backups, remove `auto-backups` from the config and run it again. If your computers share the config, run it on each one that should back up automatically.
 
 An automatic backup includes everything that `--backup-all` does. It commits without asking, so nobody checks for secrets that `trufflehog` doesn't find. Think about that before you turn on `auto-push-to-remote`, especially if the repo is public.
 
+- The commits are called "shallow-backup: automated backup". If [`ai_tool`](#ai-help-with-merging) is set, that tool writes the title instead. This sends the changes to its provider without asking first. Files that look private are left out, and nothing is sent if `trufflehog` finds a possible secret in the changes. If the tool fails or takes too long, the commit keeps the default title.
 - If several computers share the repo, their commits can pile up on both sides. Run `--sync-dots` to merge them. Until then, pushes from this computer fail, but its backups are still committed.
 - It doesn't back up if you pulled changes from another computer without installing them, because that would undo them. Use `--sync-dots` instead of `git pull`.
 - Pushing has to work without a password or passphrase. Cron doesn't use your `ssh-agent`.

@@ -138,7 +138,7 @@ def answers(monkeypatch):
     """Answers to prompts. Any prompt that a test doesn't expect fails the test."""
     given = {"choose": [], "yes_no": [], "new": None}
 
-    def choose(message, choices):
+    def choose(message, choices, default=None):
         answer = given["choose"].pop(0)
         assert answer in [value for _, value in choices], message
         return answer
@@ -804,7 +804,7 @@ def test_conflicting_lines_cannot_be_chosen_for_a_deletion(env, monkeypatch):
     env.install({".a": "2\n"})
     offered = []
 
-    def choose(message, choices):
+    def choose(message, choices, default=None):
         offered.extend(value for _, value in choices)
         return "repo"
 

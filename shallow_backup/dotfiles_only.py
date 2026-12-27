@@ -56,6 +56,7 @@ from .prompts import (
 )
 from .reinstall import reinstall_dotfiles
 from .sync import (
+    change_ai_tool,
     last_synced_config,
     record_matching_files,
     record_repo_config,
@@ -601,6 +602,7 @@ def run_dotfiles_only(
             "add path to config": add_to_config_prompt,
             "remove path from config": remove_from_config_prompt,
             "change what to manage": change_managed,
+            "change ai tool": change_ai_tool,
             "edit config": edit_config,
         }
         if choice in config_actions and dry_run:

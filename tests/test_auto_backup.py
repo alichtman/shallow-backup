@@ -5,7 +5,9 @@ from importlib import import_module
 
 import pytest
 from click.testing import CliRunner
+from git import Repo
 
+from shallow_backup import commit_message
 from shallow_backup.auto_backup import (
     MAX_CRON_COMMAND_LENGTH,
     MAX_LOG_SIZE,
@@ -54,6 +56,140 @@ def crontab(sandbox, monkeypatch):
     script.chmod(0o755)
     sandbox.stub("shallow-backup")
     return file
+
+
+# Titles by an AI tool
+
+DEFAULT_TITLE = "shallow-backup: automated backup"
+
+
+@pytest.fixture
+def ai(backup):
+    """A fake claude that saves its prompt, and a trufflehog that finds nothing."""
+    configure(backup, ai_tool="claude")
+    backup.stub("trufflehog")
+    prompt = backup.root / "prompt"
+
+    def answer(script):
+        file = backup.bin / "claude"
+        file.write_text(f'#!/bin/sh\n/bin/cat > "{prompt}"\n{script}\n')
+        file.chmod(0o755)
+
+    answer("echo 'zsh: use version 2'")
+    backup.prompt, backup.answer = prompt, answer
+    return backup
+
+
+def change_and_back_up(backup, contents="2"):
+    (backup.home / ".zshrc").write_text(contents)
+    output = run("--auto-backup")
+    assert pushed(backup) == contents
+    assert_clean(backup)
+    return output
+
+
+def last_title(backup):
+    remote = backup.root / f"{backup.dotfiles_repo.name}.git"
+    return git(remote, "log", "-1", "--format=%s", "main").strip()
+
+
+def test_ai_tool_writes_the_title(ai):
+    before = int(git(ai.dotfiles_repo, "rev-list", "--count", "HEAD"))
+    change_and_back_up(ai)
+    assert last_title(ai) == "zsh: use version 2"
+    body = git(ai.dotfiles_repo, "log", "-1", "--format=%b").strip()
+    assert body == DEFAULT_TITLE
+    assert int(git(ai.dotfiles_repo, "rev-list", "--count", "HEAD")) == before + 1
+    if ai.dotfiles_repo == ai.dotfiles:
+        return  # The last prompt can be about the parent repo
+    assert "+2" in ai.prompt.read_text()
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "exit 1",
+        "echo title; exit 1",
+        ":",
+        "printf 'Here is the title:\\n\\nzsh: change'",
+        "printf '%0100d' 1",
+    ],
+)
+def test_default_title_if_the_ai_tool_does_not_work(ai, script):
+    ai.answer(script)
+    assert "Claude didn't write a title" in change_and_back_up(ai)
+    assert last_title(ai) == DEFAULT_TITLE
+
+
+def test_default_title_if_the_ai_tool_hangs(ai, monkeypatch):
+    monkeypatch.setattr(commit_message, "TIMEOUT_SECONDS", 0.5)
+    ai.answer("exec /bin/sleep 20")
+    assert "timed out" in change_and_back_up(ai)
+    assert last_title(ai) == DEFAULT_TITLE
+
+
+@pytest.mark.parametrize("ai_tool", [None, False, "unknown"])
+def test_no_ai_tool(ai, ai_tool):
+    configure(ai, ai_tool=ai_tool)
+    change_and_back_up(ai)
+    assert last_title(ai) == DEFAULT_TITLE
+    assert not ai.prompt.exists()
+
+
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_changes_with_a_possible_secret_are_not_sent(ai, exit_code):
+    """Or if the scan fails."""
+    finding = {"SourceMetadata": {"Data": {"Filesystem": {"file": "/x/changes"}}}}
+    ai.stub("trufflehog", json.dumps(finding), exit_code=exit_code)
+    assert "may be a secret" in change_and_back_up(ai)
+    assert last_title(ai) == DEFAULT_TITLE
+    assert not ai.prompt.exists()
+
+
+@pytest.mark.parametrize("side", ["before", "after"])
+def test_multiline_secrets_can_be_found(tmp_path, side):
+    """A real scan misses a private key if every line starts with a - or +."""
+    sign = "-" if side == "before" else "+"
+    key = ["BEGIN", "abc", "END"]
+    diff = "\n".join(["@@ -1,3 +0,0 @@", " same", *(sign + line for line in key)])
+    commit_message.write_for_scan(diff, tmp_path)
+    assert "same\nBEGIN\nabc\nEND" in (tmp_path / side).read_text()
+
+
+def test_private_files_are_not_sent(ai):
+    config = ai.read_config()
+    configure(ai, dotfiles={**config["dotfiles"], ".my_token": {}, ".a b*": {}})
+    (ai.home / ".my_token").write_text("hunter2")
+    (ai.home / ".a b*").write_text("a public file")
+    run("--auto-backup")
+    changes = commit_message.read_changes(Repo(ai.dotfiles_repo))
+    assert "a public file" in changes
+    assert "hunter2" not in changes and "my_token" not in changes
+
+
+@pytest.mark.parametrize(
+    ("output", "title"),
+    [
+        ("zsh: change\n", "zsh: change"),
+        ("`zsh: change`", "zsh: change"),
+        ("zsh:\x1b[31m\tchange", "zsh: [31m change"),
+        ("", None),
+        ("two\nlines", None),
+        ("x" * 73, None),
+    ],
+)
+def test_clean_title(output, title):
+    assert commit_message.clean_title(output) == title
+
+
+def test_cron_path_includes_ai_tools(sandbox, tmp_path, monkeypatch):
+    directory = tmp_path / "ai-bin"
+    directory.mkdir()
+    (directory / "claude").write_text("#!/bin/sh\n")
+    (directory / "claude").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{sandbox.bin}:{directory}:/usr/bin")
+    # Even if it isn't used yet
+    assert str(directory) in cron_path()
 
 
 # Schedule
@@ -266,7 +402,9 @@ def test_backs_up_without_asking(backup):
         run("--auto-backup")
         assert pushed(backup) == version
         assert_clean(backup)
-    assert git(backup.dotfiles_repo, "log", "-1", "--format=%s") == "Automatic backup\n"
+    assert git(backup.dotfiles_repo, "log", "-1", "--format=%s") == (
+        "shallow-backup: automated backup\n"
+    )
     commits = git(backup.dotfiles_repo, "rev-list", "--count", "HEAD")
     run("--auto-backup")
     assert git(backup.dotfiles_repo, "rev-list", "--count", "HEAD") == commits

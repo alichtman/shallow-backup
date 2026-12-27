@@ -79,8 +79,10 @@ def ask_to_run(entry: str, command: str) -> bool:
     return prompt_yes_no(Messages.SYNC_CONFIRM_RUN_COMMAND, Fore.YELLOW, invert=True)
 
 
-def choose(message: str, choices: list[tuple[str, str]]) -> str:
-    question = inquirer.List("choice", message=message, choices=choices)
+def choose(message: str, choices: list[tuple[str, str]], default=None) -> str:
+    question = inquirer.List(
+        "choice", message=message, choices=choices, default=default
+    )
     answers = inquirer.prompt([question])
     if not answers:
         raise SyncError(Messages.SYNC_CANCELLED)
