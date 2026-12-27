@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import time
 from importlib import import_module
 from pathlib import Path
 
@@ -74,7 +75,7 @@ def test_runs_that_change_something_wait(sandbox, other_run, monkeypatch, args):
     def give_up(_):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(state.time, "sleep", give_up)
+    monkeypatch.setattr(time, "sleep", give_up)
     flags = [arg for arg in args if arg.startswith("--")]
     result = CliRunner().invoke(main.cli, flags)
     assert "Another shallow-backup is running" in result.output, result.exception
@@ -92,7 +93,7 @@ def test_other_runs_wait(sandbox, other_run, monkeypatch, capsys):
         other_run.kill()
         other_run.wait()
 
-    monkeypatch.setattr(state.time, "sleep", finish)
+    monkeypatch.setattr(time, "sleep", finish)
     state.acquire_lock()
     assert "Another shallow-backup is running" in capsys.readouterr().out
 
@@ -101,10 +102,10 @@ def test_ctrl_c_while_waiting(sandbox, other_run, monkeypatch):
     def interrupt(_):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(state.time, "sleep", interrupt)
+    monkeypatch.setattr(time, "sleep", interrupt)
     with pytest.raises(KeyboardInterrupt):
         state.acquire_lock()
-    assert state._lock_file is None
+    assert state._lock is None
 
 
 @pytest.mark.parametrize(
@@ -116,7 +117,7 @@ def test_runs_that_change_nothing_do_not_wait(sandbox, other_run, args):
 
 def test_lock_is_released_after_each_run(sandbox):
     CliRunner().invoke(main.cli, ["--auto-backup"])
-    assert state._lock_file is None
+    assert state._lock is None
 
 
 @pytest.mark.parametrize("contents", ["", "[]", '{"finished": 1}', "null"])
