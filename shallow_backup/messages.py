@@ -290,10 +290,14 @@ class Messages:
 
     # Automatic backups
     AUTO_BACKUPS_INVALID = (
-        'ERROR: auto-backups in the config has to look like {"interval": "0 9 * * *"}'
+        'ERROR: auto-backups in the config has to look like {"schedule": "0 9 * * *"}'
+    )
+    AUTO_BACKUPS_UNKNOWN = (
+        "ERROR: auto-backups in the config has unknown settings: {unknown}\n"
+        "It can have: {known}"
     )
     AUTO_BACKUPS_INVALID_INTERVAL = (
-        "ERROR: The interval of auto-backups in the config isn't valid crontab syntax: "
+        "ERROR: The schedule of automatic backups isn't valid crontab syntax, or never runs: "
         "{interval}"
     )
     AUTO_BACKUPS_INVALID_PUSH = (
@@ -301,11 +305,17 @@ class Messages:
     )
     AUTO_BACKUPS_NOT_CONFIGURED = (
         "ERROR: Not backing up, because auto-backups isn't in the config.\n"
-        "If it's still scheduled, run --update-schedule to remove it."
+        "If they were turned off for all of your computers, run --auto-backup-off to stop "
+        "them here too."
     )
     AUTO_BACKUP_STARTED = "\nAutomatic backup started at {time}"
-    AUTO_BACKUP_FAILED = "Automatic backup failed. See"
-    AUTO_BACKUP_LOG = "The output of each backup is added to:"
+    AUTO_BACKUP_FAILED = "The automatic backup failed. See {path}"
+    AUTO_BACKUP_TOO_SLOW = (
+        "ERROR: The backup was stopped, because it took over 15 minutes."
+    )
+    AUTO_BACKUP_FAILED_TITLE = "Automatic backup failed"
+    AUTO_BACKUP_FAILED_DETAILS = "{reason}\nDetails: shallow-backup --show-logs"
+    AUTO_BACKUP_FAILED_UNKNOWN = "Unknown error"
     AUTO_BACKUP_NO_REPO = (
         "ERROR: There's no backup in {path} yet. Make the first one yourself, so that "
         "you can check what's in it."
@@ -332,23 +342,125 @@ class Messages:
     AI_TITLE_SAVED = "Title: {title}"
     AUTO_PUSH_NO_REMOTE = "ERROR: Can't push the backup, because it has no remote."
     KEEPING_PRE_COMMIT_CONFIG = "Keeping your changes to it."
-    CRON_COMMAND_INVALID = (
-        "ERROR: The command is too long for a crontab, or has a line break in it:\n"
-        "{command}"
+    # Schedule
+    REBOOT_NOT_SUPPORTED = (
+        "ERROR: @reboot isn't supported, because the schedule only runs while you're "
+        "logged in. Use a schedule like @hourly instead."
     )
-    CRONTAB_NOT_INSTALLED = "ERROR: crontab isn't installed."
-    CRONTAB_FAILED = "ERROR: Couldn't read or change your crontab.\n{error}"
-    SCHEDULED = "Added to your crontab:"
-    UNSCHEDULED = "Removed automatic backups from your crontab."
-    SCHEDULE_UP_TO_DATE = "Your crontab already matches the config."
-    NOT_SCHEDULED = "Automatic backups aren't scheduled. To schedule them, add auto-backups to {path}"
-    SCHEDULE_MACOS_NOTE = (
-        "macOS may stop cron from reading some files. If backups fail, give "
-        "/usr/sbin/cron Full Disk Access in System Settings > Privacy & Security."
+    AMBIGUOUS_DAYS = (
+        "ERROR: Versions of cron don't agree on what this schedule means, because it has a "
+        "* in the day or the weekday, and both are set: {interval}\nUse a list or a range "
+        "instead, like 1-31/2 instead of */2."
     )
-    DRY_RUN_SCHEDULE = "Dry run: Would have added to your crontab:"
-    DRY_RUN_UNSCHEDULE = (
-        "Dry run: Would have removed automatic backups from your crontab."
+    TOO_MANY_ENTRIES = (
+        "ERROR: launchd needs {count} entries for this schedule, and the limit is {limit}: "
+        "{interval}\nUse a simpler one, like */10 instead of */5."
+    )
+    SCHEDULER_NOT_SUPPORTED = (
+        "ERROR: Scheduling isn't supported on this operating system yet. You can still "
+        "schedule shallow-backup --auto-backup yourself."
+    )
+    SCHEDULER_FAILED = (
+        "ERROR: {scheduler} couldn't change or run the schedule.\n{error}"
+    )
+    SCHEDULE_LOST = (
+        "The old schedule couldn't be put back, so automatic backups are off on this "
+        "computer. To try again, run --auto-backup-on."
+    )
+    SCHEDULED = "Automatic backups are on"
+    SCHEDULE_LABEL = "Schedule:"
+    NEXT_RUN_LABEL = "Next:"
+    LOGS_LABEL = "Logs:"
+    UNSCHEDULED = (
+        "Automatic backups are off on this computer. The config wasn't changed."
+    )
+    SCHEDULE_UP_TO_DATE = "Automatic backups are already on"
+    NOT_SCHEDULED = "Automatic backups aren't scheduled on this computer."
+    NO_SCHEDULE = (
+        "ERROR: There's no schedule in {path}. Choose Automatic backups in the menu, or add "
+        'this to it:\n"auto-backups": {{"schedule": "0 9 * * *"}}\n'
+        "To turn them off on this computer, use --auto-backup-off."
+    )
+    DRY_RUN_SCHEDULE = (
+        "Dry run: Would have scheduled automatic backups on this computer:"
+    )
+    DRY_RUN_UNSCHEDULE = "Dry run: Would have removed the schedule on this computer."
+    DRY_RUN_RUN_NOW = "Dry run: Would have run the scheduled backup."
+    RUNNING_NOW = (
+        "Running the scheduled backup with {scheduler}. If you press Ctrl-C, it continues "
+        "in the background."
+    )
+    RUN_WORKED = "The scheduled backup works."
+    RUN_DID_NOT_START = (
+        "ERROR: The scheduled backup didn't start, or was stopped. Run --auto-backup-on if "
+        "you moved shallow-backup. The log may have the reason: {path}"
+    )
+    NO_LOG = "There's no log yet. It will be in:"
+    LAST_RUN_WORKED = "The last automatic backup worked. It ended at {time}."
+    LAST_RUN_FAILED = "The last automatic backup failed. It ended at {time}."
+    STATE_NOT_SAVED = "Couldn't write to shallow-backup's state directory: {error}"
+    WAITING_FOR_OTHER_RUN = (
+        "Another shallow-backup is running. Waiting until it's done..."
+    )
+    OTHER_RUN_TOO_SLOW = (
+        "ERROR: Not backing up, because another shallow-backup is still running. It may be "
+        "waiting for an answer."
+    )
+    WAITING_FOR_REMOTE = "Can't reach the remote. Trying again for a while..."
+    STATE_OFF = "off"
+    STATE_NOT_INSTALLED = "not installed on this computer"
+    STATE_NOT_INSTALLED_ERROR = (
+        "ERROR: Automatic backups aren't installed on this computer. Run --auto-backup-on "
+        "first."
+    )
+    STATE_NOT_SUPPORTED = "not supported on this computer"
+    STATE_ERROR = "unknown, because of an error. Select it to see why"
+    STATE_NOT_IN_CONFIG = "{schedule}, but not in the config"
+    STATE_CONFIG_CHANGED = "{schedule}, but different in the config"
+    DESCRIBE_AUTO_BACKUPS = "now: {state}"
+
+    # Automatic backups menu
+    AUTO_BACKUPS_EXPLANATION = (
+        "The settings are in the config, which your computers can share. The schedule is "
+        "installed on each computer."
+    )
+    CHOOSE_HOW_OFTEN = "How often should it back up?"
+    ENTER_TIME = "At what time? Use 24 hours, like 21:30. Press Enter for {default}."
+    INVALID_TIME = "ERROR: That isn't a time like 9:00 or 21:30."
+    ENTER_INTERVAL = "Enter a schedule in crontab syntax. See https://crontab.guru."
+    ENTER_INTERVAL_DEFAULT = "Press Enter for {default}."
+    PUSH_WARNING = (
+        "Automatic backups are committed without asking. If they're also pushed, nobody "
+        "checks for secrets that trufflehog doesn't find. They would be pushed to:"
+    )
+    CONFIRM_AUTO_PUSH = "Push automatic backups?"
+    PUSH_NEEDS_REMOTE = "The backup won't be pushed, because it has no remote."
+    SUMMARY = (
+        "\nSchedule:       {schedule}\nPush:           {push}\nConfig:         {config}\n"
+        "This computer:  {computer}"
+    )
+    SUMMARY_CONFIG_UNCHANGED = "no changes"
+    SUMMARY_CONFIG_CHANGED = (
+        "changes auto-backups in {path}, for all computers that use it"
+    )
+    SUMMARY_COMPUTER = "installs the schedule with {scheduler}"
+    CONFIRM_SCHEDULE = "Turn on automatic backups like this?"
+    CONFIRM_TURN_OFF_EVERYWHERE = (
+        "Remove auto-backups from the config, and the schedule on this computer?"
+    )
+    TURNED_OFF_EVERYWHERE = (
+        "Removed auto-backups from the config. Once your other computers have this config, "
+        "their backups fail until you run --auto-backup-off there."
+    )
+    NOTHING_CHANGED = "Nothing was changed."
+    CONFIG_RESTORED = "The config was put back as it was."
+    NEEDS_FIRST_BACKUP = (
+        "Automatic backups need a first backup, which you make yourself so that you can "
+        "check what's in it. There isn't one yet."
+    )
+    CONFIRM_FIRST_BACKUP = "Make the first backup now?"
+    NO_FIRST_BACKUP = (
+        "ERROR: There's still no backup with a commit, so automatic backups stay off."
     )
 
     # Backup

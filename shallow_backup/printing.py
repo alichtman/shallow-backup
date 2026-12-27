@@ -9,6 +9,9 @@ from colorama import Fore, Style
 from .constants import ProjInfo
 from .messages import Messages
 
+# The errors that were printed, for the notification about a failed automatic backup
+printed_errors: list[str] = []
+
 
 def printable(text: str) -> str:
     """Show control characters, so that they can't hide a part of the text."""
@@ -36,6 +39,7 @@ def print_blue_bold(text):
 
 
 def print_red_bold(text):
+    printed_errors.append(text)
     print(Fore.RED + Style.BRIGHT + text + Style.RESET_ALL)
 
 
@@ -61,6 +65,14 @@ def print_path_yellow(text, path):
 
 def print_path_green(text, path):
     print(Fore.GREEN + Style.BRIGHT + text, Style.NORMAL + path + Style.RESET_ALL)
+
+
+def print_details(title: str, details: dict[str, str]) -> None:
+    """Print a title, and a line with a label for each detail."""
+    print_green_bold(title)
+    width = max(map(len, details))
+    for label, value in details.items():
+        print(f"  {Fore.BLUE}{Style.BRIGHT}{label:{width}}{Style.RESET_ALL}  {value}")
 
 
 def print_list_pretty(items_to_print: set | list, style=Style.BRIGHT, color=Fore.RED):

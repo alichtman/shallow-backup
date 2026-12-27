@@ -230,32 +230,55 @@ If the file was committed before, also run `$ git rm --cached <file>` in the dot
 
 #### Back up automatically
 
-Make your first backup yourself, so that you can check what's in it. Then add this to the config with `$ shallow-backup --edit`:
+Run `$ shallow-backup` and choose **Automatic backups**. It asks how often to back up, and whether to push. If there's no backup yet, it helps you make the first one, so that you can check what's in it.
+
+To do it without the menu, add this to the config with `$ shallow-backup --edit`:
 
 ```json
 "auto-backups": {
-	"interval": "0 9 * * *",
+	"schedule": "0 9 * * *",
 	"auto-push-to-remote": false
 }
 ```
 
-`interval` uses [crontab syntax](https://crontab.guru). This one is every day at 9:00. To apply it, run:
+`schedule` uses [crontab syntax](https://crontab.guru):
+
+| `schedule` | Backs up |
+|---|---|
+| `0 * * * *` | Every hour |
+| `0 9 * * *` | Every day at 9:00 |
+| `0 9,18 * * *` | Every day at 9:00 and 18:00 |
+| `0 9 * * mon-fri` | On weekdays at 9:00 |
+| `0 20 * * sun` | On Sundays at 20:00 |
+
+`@reboot` isn't supported, and neither are schedules that versions of cron don't agree on. To turn on automatic backups on this computer, run:
 
 ```bash
-$ shallow-backup --update-schedule
+$ shallow-backup --auto-backup-on
 ```
 
-This adds a line to your crontab, and doesn't change the rest of it. The line includes your `PATH` and variables like `GNUPGHOME`, because cron doesn't have the ones from your shell. Run it again whenever you change those or the interval, install an AI tool, or move `shallow-backup`. To stop automatic backups, remove `auto-backups` from the config and run it again. If your computers share the config, run it on each one that should back up automatically.
+This uses launchd on macOS. Linux isn't supported yet, but you can schedule `$ shallow-backup --auto-backup` yourself.
+
+The schedule includes your `PATH` and variables like `GNUPGHOME`, because launchd doesn't have the ones from your shell. Run `--auto-backup-on` again whenever you change those or `schedule`, or move `shallow-backup`.
+
+| To | Run |
+|---|---|
+| Show the logs of automatic backups | `--show-logs` |
+| Turn off automatic backups on this computer | `--auto-backup-off` |
+| Turn them off on all of your computers | Remove `auto-backups` from the config, and run `--auto-backup-off` on each one. Until you do, backups there fail once they have the new config. |
+
+To test the schedule, choose **Back up now** in the menu. It runs the backup through the scheduler, and says whether it worked.
+
+If the computer is asleep when it should back up, it backs up once when it wakes up. Backups are skipped while it's shut down or you're logged out.
 
 An automatic backup includes everything that `--backup-all` does. It commits without asking, so nobody checks for secrets that `trufflehog` doesn't find. Think about that before you turn on `auto-push-to-remote`, especially if the repo is public.
 
 - The commits are called "shallow-backup: automated backup". If [`ai_tool`](#ai-help-with-merging) is set, that tool writes the title instead. This sends the changes to its provider without asking first. Files that look private are left out, and nothing is sent if `trufflehog` finds a possible secret in the changes. If the tool fails or takes too long, the commit keeps the default title.
 - If several computers share the repo, their commits can pile up on both sides. Run `--sync-dots` to merge them. Until then, pushes from this computer fail, but its backups are still committed.
 - It doesn't back up if you pulled changes from another computer without installing them, because that would undo them. Use `--sync-dots` instead of `git pull`.
-- Pushing has to work without a password or passphrase. Cron doesn't use your `ssh-agent`.
+- Pushing has to work without a password or passphrase. Only the `ssh-agent` that comes with macOS is available, not one that your shell starts.
 - If your commits are signed, signing has to work without a passphrase too.
-- On macOS, cron may need Full Disk Access to read some files. Add `/usr/sbin/cron` in System Settings > Privacy & Security. Backups are skipped while the computer is asleep.
-- The output is added to `$XDG_STATE_HOME/shallow-backup/auto-backup.log`, or `~/.local/state/shallow-backup/auto-backup.log`. Once it's bigger than 1 MB, only the newest half is kept. If a backup fails, cron also mails you, if your computer has a mail server. To check a backup yourself, run `$ shallow-backup --auto-backup`.
+- If a scheduled backup fails, you get a notification with the reason. To see the full log, run `$ shallow-backup --show-logs`.
 
 #### Combine this computer's dotfiles with your repo
 
@@ -513,7 +536,7 @@ Each backup writes `.gitignore` from the config, so make changes there instead o
 
 ---
 
-`$ shallow-backup` opens an interactive menu. Everything in it can also be done with command line arguments, so you can use it in scripts. You can pass several `--backup-*` or several `--reinstall-*` flags at once, but not both.
+`$ shallow-backup` opens an interactive menu. Everything in it can also be done with command line arguments, so you can use it in scripts. The only exception is testing the schedule of automatic backups. You can pass several `--backup-*` or several `--reinstall-*` flags at once, but not both.
 
 Three flags install dotfiles from the repo:
 
@@ -574,10 +597,13 @@ Set up:
   --destroy-backup                Delete the backup directory.
 
 Automatic backups:
-  --update-schedule  Add or remove the cron job for auto-backups in the
-                     config.
+  --auto-backup-on   Turn on automatic backups on this computer, or apply
+                     changes to their schedule in the config.
+  --auto-backup-off  Turn off automatic backups on this computer. Doesn't
+                     change the config.
+  --show-logs        Show the logs of automatic backups.
   --auto-backup      Back up and commit without asking anything. Used by the
-                     cron job.
+                     schedule.
 
 Other options:
   --dry-run          Don't change anything, just give verbose output.

@@ -14,6 +14,7 @@ import git
 from colorama import Fore
 
 from .auto_backup import prepare_auto_backup
+from .auto_backup_menu import automatic_backups_menu
 from .backup import backup_dotfiles
 from .config import (
     MANAGE_DOTFILES_ONLY,
@@ -55,6 +56,7 @@ from .prompts import (
     remove_from_config_prompt,
 )
 from .reinstall import reinstall_dotfiles
+from .state import acquire_lock, locked
 from .sync import (
     change_ai_tool,
     last_synced_config,
@@ -592,12 +594,22 @@ def run_dotfiles_only(
     if remote and dry_run:
         print_path_yellow(Messages.DRY_RUN_SET_REMOTE, remote)
     elif remote:
-        repo, _ = safe_git_init(dotfiles_path)
-        if remote not in [r.url for r in repo.remotes if r.name == "origin"]:
-            git_set_remote(repo, remote)
+        with locked():
+            repo, _ = safe_git_init(dotfiles_path)
+            if remote not in [r.url for r in repo.remotes if r.name == "origin"]:
+                git_set_remote(repo, remote)
 
     if action is None:
         choice = dotfiles_menu_prompt()
+        if choice == "automatic backups":
+            return automatic_backups_menu(
+                dotfiles_path,
+                dotfiles_path,
+                lambda: back_up(dotfiles_path, remote, dry_run, verbose),
+                dry_run,
+            )
+        if choice != "edit config" and not dry_run:
+            acquire_lock()
         config_actions = {
             "add path to config": add_to_config_prompt,
             "remove path from config": remove_from_config_prompt,

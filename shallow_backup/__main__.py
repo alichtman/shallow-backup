@@ -7,7 +7,16 @@ import git
 from colorama import Fore
 
 from .ai import TOOLS
-from .auto_backup import prepare_auto_backup, start_log_entry, update_schedule
+from .auto_backup import (
+    limit_run_time,
+    prepare_auto_backup,
+    report_result,
+    show_logs,
+    start_log_entry,
+    turn_off,
+    turn_on,
+)
+from .auto_backup_menu import automatic_backups_menu
 from .backup import (
     backup_all,
     backup_configs,
@@ -72,6 +81,7 @@ from .reinstall import (
     reinstall_fonts,
     reinstall_packages,
 )
+from .state import AUTO_BACKUP_LOCK_TIMEOUT_SECONDS, acquire_lock
 from .sync import change_ai_tool, record_matching_files, sync_dotfiles
 from .upgrade import check_if_config_upgrade_needed
 from .utils import (
@@ -172,7 +182,7 @@ def run_auto_backup(backup_home_path: str, dry_run: bool, verbose: bool) -> int:
         run_from_flag("back up", ["all"], backup_home_path, repo, dry_run, verbose)
         return 0
 
-    repo = set_up_backup_repo(backup_home_path, None)
+    repo = set_up_backup_repo(backup_home_path, None, ask=False)
     back_up("all", backup_home_path, dry_run=dry_run, verbose=verbose, skip=True)
     succeeded = True
     if os.path.exists(os.path.join(dotfiles_path, ".git")):
@@ -221,6 +231,13 @@ def run_from_menu(
         confirm_destroy_backup(backup_home_path, dry_run)
 
 
+def make_first_backup(backup_home_path: str, verbose: bool) -> None:
+    """Back up everything, and let the user check it."""
+    repo = set_up_backup_repo(backup_home_path, None)
+    run_from_menu("back up", "all", backup_home_path, repo, False, verbose)
+    record_matching_files(os.path.join(backup_home_path, "dotfiles"))
+
+
 def refuse_to_destroy_dotfiles_repo(backup_home_path: str):
     """Exit if the repo in dotfiles_path is in the backup directory, as it is by default."""
     dotfiles_path = get_config().get(ConfigKeys.DOTFILES_PATH)
@@ -263,9 +280,10 @@ def set_backup_path(backup_config: dict, new_path: str, dry_run: bool):
     write_config(backup_config)
 
 
-def set_up_backup_repo(backup_home_path: str, remote: str | None):
+def set_up_backup_repo(backup_home_path: str, remote: str | None, ask: bool = True):
     """Create the backup directory, and set up git in it."""
-    mkdir_warn_overwrite(backup_home_path)
+    if ask:
+        mkdir_warn_overwrite(backup_home_path)
     repo, new_git_repo_created = safe_git_init(backup_home_path)
     create_gitignore(backup_home_path, ConfigKeys.ROOT_GITIGNORE)
 
@@ -364,7 +382,12 @@ HELP_SECTIONS = {
         "delete_config",
         "destroy_backup",
     ),
-    "Automatic backups": ("update_schedule_flag", "auto_backup"),
+    "Automatic backups": (
+        "auto_backup_on",
+        "auto_backup_off",
+        "show_logs_flag",
+        "auto_backup",
+    ),
     "Other options": ("dry_run", "verbose", "no_splash", "version"),
 }
 
@@ -518,17 +541,29 @@ class CommandWithSections(click.Command):
     "--destroy-backup", is_flag=True, default=False, help="Delete the backup directory."
 )
 @click.option(
-    "--update-schedule",
-    "update_schedule_flag",
+    "--auto-backup-on",
     is_flag=True,
     default=False,
-    help="Add or remove the cron job for auto-backups in the config.",
+    help="Turn on automatic backups on this computer, or apply changes to their schedule in the config.",
+)
+@click.option(
+    "--auto-backup-off",
+    is_flag=True,
+    default=False,
+    help="Turn off automatic backups on this computer. Doesn't change the config.",
+)
+@click.option(
+    "--show-logs",
+    "show_logs_flag",
+    is_flag=True,
+    default=False,
+    help="Show the logs of automatic backups.",
 )
 @click.option(
     "--auto-backup",
     is_flag=True,
     default=False,
-    help="Back up and commit without asking anything. Used by the cron job.",
+    help="Back up and commit without asking anything. Used by the schedule.",
 )
 @click.option(
     "--dry-run",
@@ -552,6 +587,7 @@ class CommandWithSections(click.Command):
     default=False,
     help="Display version and author info.",
 )
+@report_result()
 @copy_error_summary()
 def cli(
     add_dot,
@@ -578,7 +614,9 @@ def cli(
     sync_dots,
     ai_tool,
     no_ai,
-    update_schedule_flag,
+    auto_backup_on,
+    auto_backup_off,
+    show_logs_flag,
     remote,
     verbose,
     edit,
@@ -622,7 +660,9 @@ def cli(
                 "--sync-dots": sync_dots,
                 "--restore-dots-from-repo": restore_dots_from_repo,
                 "--auto-backup": auto_backup,
-                "--update-schedule": update_schedule_flag,
+                "--auto-backup-on": auto_backup_on,
+                "--auto-backup-off": auto_backup_off,
+                "--show-logs": show_logs_flag,
                 "--add-dot": add_dot,
                 "--edit": edit,
                 "--delete-config": delete_config,
@@ -638,14 +678,18 @@ def cli(
     sections = selected[action] if action else []
 
     if auto_backup:
-        start_log_entry()
+        start_log_entry(dry_run)
 
     safe_create_config()
     check_if_config_upgrade_needed()
     check_insecure_config_permissions()
 
-    if update_schedule_flag:
-        sys.exit(update_schedule(dry_run))
+    if auto_backup_on:
+        sys.exit(turn_on(dry_run))
+    if auto_backup_off:
+        sys.exit(turn_off(dry_run))
+    if show_logs_flag:
+        sys.exit(show_logs())
 
     # dry_run implies verbose
     verbose = verbose or dry_run
@@ -653,6 +697,12 @@ def cli(
     # Process CLI args
     admin_action = any([add_dot, delete_config, destroy_backup, edit, version])
     has_cli_arg = action or sync_dots or auto_backup or backup_path or manage
+
+    changes_backup = has_cli_arg or restore_dots_from_repo or dots_repo
+    if (changes_backup or destroy_backup) and not dry_run:
+        acquire_lock(AUTO_BACKUP_LOCK_TIMEOUT_SECONDS if auto_backup else None)
+        if auto_backup:
+            limit_run_time()
 
     if restore_dots_from_repo:
         only_dotfiles_path = set_up_restore(dots_repo, restore_dots_from_repo, dry_run)
@@ -710,6 +760,8 @@ def cli(
         and sys.stdin.isatty()
     ):
         chosen_path, restore_dots_from_repo = first_run_prompt()
+        if (chosen_path or restore_dots_from_repo) and not dry_run:
+            acquire_lock()
         if restore_dots_from_repo:
             only_dotfiles_path = set_up_restore(
                 chosen_path, restore_dots_from_repo, dry_run
@@ -780,8 +832,20 @@ def cli(
     # choice needs one.
     menu_choice = not (action or sync_dots or backup_path)
     if menu_choice:
-        action, _, target = main_menu_prompt().rpartition(" ")
+        choice = main_menu_prompt()
+        if choice == "automatic backups":
+            sys.exit(
+                automatic_backups_menu(
+                    backup_home_path,
+                    os.path.join(backup_home_path, "dotfiles"),
+                    lambda: make_first_backup(backup_home_path, verbose),
+                    dry_run,
+                )
+            )
+        action, _, target = choice.rpartition(" ")
         sections = [target]
+        if action != "edit" and not dry_run:
+            acquire_lock()
 
     if sync_dots or action == "sync":
         # Before anything below regenerates .gitignore: sync needs a clean repo.

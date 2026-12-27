@@ -1,25 +1,28 @@
 import json
 import os
 import subprocess
+import sys
+import time
 from importlib import import_module
 
 import pytest
 from click.testing import CliRunner
 from git import Repo
 
-from shallow_backup import commit_message
+from shallow_backup import auto_backup, commit_message
 from shallow_backup.auto_backup import (
-    MAX_CRON_COMMAND_LENGTH,
     MAX_LOG_SIZE,
     VARIABLES,
     XDG_DEFAULTS,
-    cron_path,
-    log_path,
+    failure_reason,
+    job_path,
+    run_scheduled_backup,
+    show_logs,
 )
+from shallow_backup.schedule import SCHEDULE_VARIABLE
+from shallow_backup.state import log_path, read_last_run
 
 main = import_module("shallow_backup.__main__")
-
-OTHER_JOBS = "# mine\nMAILTO=\nA = b\n\n0  1 * * 7\tfoo%bar # note\n#0 2 * * * off\nX=1"
 
 
 def run(*args, exit_code=0):
@@ -40,22 +43,12 @@ def configure(sandbox, **config):
 
 
 @pytest.fixture(autouse=True)
-def crontab(sandbox, monkeypatch):
-    """A fake crontab command, so that these tests can't change the real one."""
+def macos(sandbox, monkeypatch):
     for name in (*VARIABLES, *XDG_DEFAULTS):
         if name != "GIT_CONFIG_GLOBAL":  # Set by the sandbox
             monkeypatch.delenv(name, raising=False)
-    file = sandbox.root / "crontab.txt"
-    script = sandbox.bin / "crontab"
-    script.write_text(
-        "#!/bin/sh\n"
-        f'if [ "$1" = - ]; then exec /bin/cat > "{file}"; fi\n'
-        f'if [ -f "{file}" ]; then exec /bin/cat "{file}"; fi\n'
-        'echo "crontab: no crontab for me" >&2; exit 1\n'
-    )
-    script.chmod(0o755)
+    monkeypatch.setattr("platform.system", lambda: "Darwin")
     sandbox.stub("shallow-backup")
-    return file
 
 
 # Titles by an AI tool
@@ -182,82 +175,169 @@ def test_clean_title(output, title):
     assert commit_message.clean_title(output) == title
 
 
-def test_cron_path_includes_ai_tools(sandbox, tmp_path, monkeypatch):
-    directory = tmp_path / "ai-bin"
-    directory.mkdir()
-    (directory / "claude").write_text("#!/bin/sh\n")
-    (directory / "claude").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{sandbox.bin}:{directory}:/usr/bin")
-    # Even if it isn't used yet
-    assert str(directory) in cron_path()
-
-
 # Schedule
 
 
-def test_schedule_keeps_the_rest_of_the_crontab(sandbox, crontab):
-    crontab.write_text(OTHER_JOBS)
-    configure(sandbox, **{"auto-backups": {"interval": "0  9 * * mon-fri"}})
-    run("--update-schedule")
-    before, line = crontab.read_text().rstrip("\n").rsplit("\n", 1)
-    assert before == OTHER_JOBS
-    assert line.startswith("0 9 * * mon-fri D=")
-    assert f" {sandbox.bin}/shallow-backup --auto-backup >> " in line
-    assert line.endswith(" # shallow-backup")
+def schedule(sandbox, interval="0 9 * * *", *args, exit_code=0):
+    configure(sandbox, **{"auto-backups": {"schedule": interval}})
+    return run("--auto-backup-on", *args, exit_code=exit_code)
 
-    assert "already matches" in run("--update-schedule")
 
-    configure(sandbox, **{"auto-backups": {"interval": "@daily"}})
-    run("--update-schedule")
-    assert crontab.read_text().startswith(OTHER_JOBS + "\n@daily D=")
-    assert crontab.read_text().count("--auto-backup") == 1
+def plist_path(sandbox):
+    name = "com.github.alichtman.shallow-backup.plist"
+    return sandbox.home / "Library" / "LaunchAgents" / name
+
+
+def test_turn_on(sandbox, scheduler):
+    assert "no schedule in" in run("--auto-backup-on", exit_code=1)
+    assert "at 09:00 every day" in schedule(sandbox, "0 9 * * *", "--dry-run")
+    assert scheduler.changes() == []
+    assert not plist_path(sandbox).exists()
+
+    output = schedule(sandbox, "0  9 * * *")
+    assert "at 09:00 every day" in output
+    assert "Next:" in output
+    assert " 09:00" in output
+    assert "~/.local/state/shallow-backup/auto-backup.log" in output
+    job = scheduler.job()
+    assert job["StartCalendarInterval"] == [{"Hour": 9, "Minute": 0}]
+    assert job["ProgramArguments"] == [
+        f"{sandbox.bin}/shallow-backup",
+        "--auto-backup",
+    ]
+    assert job["StandardOutPath"] == str(log_path())
+    assert log_path().parent.is_dir()
+    assert plist_path(sandbox).read_bytes() == scheduler.loaded.read_bytes()
+
+    before = scheduler.changes()
+    assert "already on" in run("--auto-backup-on")
+    assert scheduler.changes() == before
+
+    schedule(sandbox, "@hourly")
+    assert scheduler.job()["StartCalendarInterval"] == [{"Minute": 0}]
 
     configure(sandbox, **{"auto-backups": {}})
-    run("--update-schedule")
-    assert crontab.read_text() == OTHER_JOBS + "\n"
+    before = scheduler.changes()
+    assert "--auto-backup-off" in run("--auto-backup-on", exit_code=1)
+    assert scheduler.changes() == before
 
 
-def test_schedule_without_a_crontab(sandbox, crontab):
-    assert "aren't scheduled" in run("--update-schedule")
-    configure(sandbox, **{"auto-backups": {"interval": "@daily"}})
-    assert "Would have added" in run("--update-schedule", "--dry-run")
-    assert not crontab.exists()
-    run("--update-schedule")
-    assert crontab.read_text().count("\n") == 1
+def test_turn_on_after_the_environment_changed(sandbox, scheduler, monkeypatch):
+    schedule(sandbox)
+    monkeypatch.setenv("GNUPGHOME", "/keys")
+    assert "backups are on" in run("--auto-backup-on")
+    assert scheduler.job()["EnvironmentVariables"]["GNUPGHOME"] == "/keys"
 
 
-def run_scheduled_command(crontab):
-    """With the few variables that cron sets. Returns what cron would mail."""
-    command = crontab.read_text().removeprefix("@daily ").replace(r"\%", "%")
-    return subprocess.run(
-        ["/bin/sh", "-c", command],
-        env={"PATH": "/usr/bin:/bin"},
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout
+def test_schedule_that_is_not_loaded_is_installed_again(sandbox, scheduler):
+    schedule(sandbox)
+    scheduler.loaded.unlink()
+    assert "backups are on" in run("--auto-backup-on")
+    assert scheduler.loaded.exists()
 
 
-def test_the_scheduled_command_runs(sandbox, crontab, monkeypatch):
-    """With a space and a % in the paths."""
-    monkeypatch.setenv("XDG_DATA_HOME", "/a 100%/b")
-    monkeypatch.setenv("XDG_STATE_HOME", str(sandbox.root / "50% state"))
+def test_turn_off(sandbox, scheduler):
+    assert "aren't scheduled" in run("--auto-backup-off")
+    schedule(sandbox)
+    config = sandbox.config_path.read_bytes()
+    run("--auto-backup-off", "--dry-run")
+    assert scheduler.loaded.exists()
+    run("--auto-backup-off")
+    assert not scheduler.loaded.exists()
+    assert not plist_path(sandbox).exists()
+    assert sandbox.config_path.read_bytes() == config
+
+
+def test_remove_a_schedule_that_is_not_loaded(sandbox, scheduler):
+    schedule(sandbox)
+    scheduler.loaded.unlink()
+    run("--auto-backup-off")
+    assert not plist_path(sandbox).exists()
+
+
+def test_failed_installation_puts_the_old_schedule_back(sandbox, scheduler):
+    scheduler.refuse.touch()
+    assert "Bootstrap failed" in schedule(sandbox, exit_code=1)
+    assert not plist_path(sandbox).exists()
+
+    scheduler.refuse.unlink()
+    schedule(sandbox)
+    old = plist_path(sandbox).read_bytes()
+    # Fails once, for the new schedule
+    launchctl = sandbox.bin / "launchctl"
+    launchctl.write_text(
+        '#!/bin/sh\nif [ "$1" = bootstrap ]; then /bin/rm "$0"; echo no >&2; exit 5; fi\n'
+        f'exec "{scheduler.loaded.parent}/bin/launchctl" "$@"\n'
+    )
+    launchctl.chmod(0o755)
+    assert "no" in schedule(sandbox, "@hourly", exit_code=1)
+    assert plist_path(sandbox).read_bytes() == old
+    assert scheduler.loaded.read_bytes() == old
+
+
+def test_old_schedule_that_cannot_be_put_back(sandbox, scheduler):
+    schedule(sandbox)
+    scheduler.refuse.touch()
+    assert "automatic backups are off" in schedule(sandbox, "@hourly", exit_code=1)
+    assert not scheduler.loaded.exists()
+    # It works again later
+    scheduler.refuse.unlink()
+    schedule(sandbox, "@hourly")
+    assert scheduler.loaded.exists()
+
+
+def test_unsupported_system(sandbox, scheduler, monkeypatch):
+    monkeypatch.setattr("platform.system", lambda: "FreeBSD")
+    assert "yourself" in schedule(sandbox, exit_code=1)
+    assert scheduler.changes() == []
+
+
+JOB = """#!/bin/sh
+echo "Automatic backup started at $XDG_DATA_HOME|$*|$(command -v trufflehog)"
+echo error >&2
+echo '{{"finished": {finished}, "exit_code": {exit_code}}}' > "{state}/last-auto-backup.json"
+"""
+
+
+def write_job(sandbox, exit_code=0, finished=9999999999):
     script = sandbox.bin / "shallow-backup"
     script.write_text(
-        '#!/bin/sh\necho "$XDG_DATA_HOME|$1|$(command -v trufflehog)"\necho error >&2\n'
+        JOB.format(exit_code=exit_code, finished=finished, state=log_path().parent)
     )
-    sandbox.stub("trufflehog")
-    configure(sandbox, **{"auto-backups": {"interval": "@daily"}})
-    run("--update-schedule")
-    log = sandbox.root / "50% state" / "shallow-backup" / "auto-backup.log"
-    entry = f"/a 100%/b|--auto-backup|{sandbox.bin}/trufflehog\nerror\n"
-    for runs in (1, 2):
-        assert run_scheduled_command(crontab) == ""
-        assert log.read_text() == entry * runs
+    script.chmod(0o755)
+    return script
 
-    script.unlink()
-    assert str(log) in run_scheduled_command(crontab)
-    assert "shallow-backup" in log.read_text().removeprefix(entry * 2)
+
+def test_the_scheduled_command_runs(sandbox, scheduler, monkeypatch, capsys):
+    """With spaces and special characters in the paths."""
+
+    def run_now(exit_code=0, dry_run=False):
+        assert run_scheduled_backup(dry_run) == exit_code
+        return capsys.readouterr().out
+
+    data_home = """/a 100%/$b "c" 'd' <e>&"""
+    monkeypatch.setenv("XDG_DATA_HOME", data_home)
+    monkeypatch.setenv("XDG_STATE_HOME", str(sandbox.root / "50% state"))
+    script = write_job(sandbox)
+    sandbox.stub("trufflehog")
+    assert "aren't installed" in run_now(exit_code=1)
+    schedule(sandbox)
+    run_now(dry_run=True)
+    assert not log_path().exists()
+
+    entry = f"{data_home}|--auto-backup|{sandbox.bin}/trufflehog\nerror\n"
+    for runs in (1, 2):
+        output = run_now()
+        assert "works" in output
+        assert output.count(entry) == 1
+        assert log_path().read_text().count(entry) == runs
+
+    write_job(sandbox, exit_code=1)
+    assert "failed" in run_now(exit_code=1)
+    write_job(sandbox, finished=1)
+    assert "didn't start" in run_now(exit_code=1)
+    script.write_text("#!/bin/sh\nexit 1\n")
+    assert "didn't start" in run_now(exit_code=1)
 
 
 def test_log_does_not_grow_forever(sandbox, monkeypatch):
@@ -281,62 +361,115 @@ def test_log_does_not_grow_forever(sandbox, monkeypatch):
     assert log.stat().st_size <= MAX_LOG_SIZE // 2
 
 
-def test_schedule_includes_variables_that_programs_need(sandbox, crontab, monkeypatch):
+def test_show_logs(sandbox):
+    assert "no log yet" in run("--show-logs", exit_code=1)
+    run("--auto-backup", exit_code=1)
+    log_path().write_text("\x1b[34mfirst\x1b[0m\nlast\n")
+    output = run("--show-logs")
+    assert output.startswith("first\nlast\n")  # No colors, because it's not a terminal
+    assert "last automatic backup failed" in output
+    assert str(log_path()) in output
+
+
+@pytest.mark.parametrize(
+    ("less", "expected"), [(None, "-FRX +G"), ("", "-FRX +G"), ("-iR", "-iR +G")]
+)
+def test_logs_open_at_the_end(sandbox, monkeypatch, less, expected):
+    # So that it's restored after the test
+    monkeypatch.setenv("LESS", less or "")
+    if less is None:
+        monkeypatch.delenv("LESS")
+    log_path().parent.mkdir(parents=True)
+    log_path().write_text("\x1b[34mlog\x1b[0m\n")
+    shown = []
+
+    def pager(text, color):
+        shown.append((text, color, os.environ["LESS"]))
+
+    monkeypatch.setattr("click.echo_via_pager", pager)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    assert show_logs() == 0
+    ((text, color, options),) = shown
+    assert text.startswith("\x1b[34mlog")
+    assert color
+    assert options == expected
+
+
+def test_schedule_includes_variables_that_programs_need(
+    sandbox, scheduler, monkeypatch
+):
     monkeypatch.setenv("GNUPGHOME", "/keys")
-    monkeypatch.delenv("CARGO_HOME", raising=False)
     monkeypatch.setenv("SECRET_TOKEN", "secret")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(sandbox.home / ".config"))
     monkeypatch.setenv("XDG_CACHE_HOME", "/cache")
-    configure(sandbox, **{"auto-backups": {"interval": "@daily"}})
-    run("--update-schedule")
-    line = crontab.read_text()
-    assert " GNUPGHOME=/keys " in line
-    assert "CARGO_HOME" not in line
-    assert "SECRET_TOKEN" not in line
-    assert " XDG_CACHE_HOME=/cache " in line
-    assert "XDG_CONFIG_HOME" not in line  # It's the default
+    schedule(sandbox)
+    assert scheduler.job()["EnvironmentVariables"] == {
+        "PATH": job_path(),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GNUPGHOME": "/keys",
+        "XDG_CACHE_HOME": "/cache",  # XDG_CONFIG_HOME is the default
+        SCHEDULE_VARIABLE: "0 9 * * *",
+    }
 
 
-def test_cron_path_leaves_out_unneeded_directories(sandbox, monkeypatch):
-    unneeded = [f"/unneeded/{number}" * 5 for number in range(50)]
-    path = [*unneeded, str(sandbox.bin), "/usr/bin", "/bin"]
+def test_job_path(monkeypatch):
+    # A condition in the config can need any of them
+    path = ["/tools", "relative", "", "/brew/bin/", "/usr/bin", "/tools"]
     monkeypatch.setenv("PATH", os.pathsep.join(path))
-    sandbox.stub("git")
-    assert cron_path() == f"{sandbox.bin}:/usr/bin:/bin:/usr/sbin:/sbin"
-
-
-def test_command_that_is_too_long(sandbox, crontab, monkeypatch):
-    monkeypatch.setenv("XDG_DATA_HOME", "/" + "x" * MAX_CRON_COMMAND_LENGTH)
-    configure(sandbox, **{"auto-backups": {"interval": "@daily"}})
-    assert "too long" in run("--update-schedule", exit_code=1)
-    assert not crontab.exists()
+    assert job_path() == "/tools:/brew/bin/:/usr/bin:/bin:/usr/sbin:/sbin"
 
 
 @pytest.mark.parametrize(
     "settings",
     [
         "@daily",
-        {"interval": "daily"},
-        {"interval": "0 9 * *"},
-        {"interval": "0 25 * * *"},
-        {"interval": "0 9 * * * rm"},
-        {"interval": "0 9 * * *\n0 9 * * * rm"},
-        {"interval": 5},
-        {"interval": "@daily", "auto-push-to-remote": "yes"},
+        {"schedule": "daily"},
+        {"schedule": 5},
+        {"schedule": "@daily", "auto-push-to-remote": "yes"},
+        {"schedule": "*/5 0-22 * * mon-sat"},  # Too many launchd entries
     ],
 )
-def test_invalid_settings(sandbox, crontab, settings):
-    crontab.write_text(OTHER_JOBS)
+def test_invalid_settings(sandbox, scheduler, settings):
     configure(sandbox, **{"auto-backups": settings})
-    assert "ERROR" in run("--update-schedule", exit_code=1)
-    assert crontab.read_text() == OTHER_JOBS
+    assert "ERROR" in run("--auto-backup-on", exit_code=1)
+    assert scheduler.changes() == []
 
 
-def test_unreadable_crontab_is_not_replaced(sandbox, crontab):
-    sandbox.stub("crontab", stderr="crontab: permission denied", exit_code=1)
+def test_unknown_setting_keeps_the_schedule(sandbox, scheduler):
+    schedule(sandbox)
+    before = scheduler.changes()
     configure(sandbox, **{"auto-backups": {"interval": "@daily"}})
-    assert "permission denied" in run("--update-schedule", exit_code=1)
-    assert sandbox.calls() == ["crontab -l"]
+    for flag in ("--auto-backup-on", "--auto-backup"):
+        assert "unknown settings: interval" in run(flag, exit_code=1)
+    assert scheduler.changes() == before
+
+
+def test_failures_are_shown(sandbox, scheduler, monkeypatch):
+    run("--auto-backup", exit_code=1)
+    assert scheduler.notifications() == []  # Only if nobody is looking
+    monkeypatch.setenv(SCHEDULE_VARIABLE, "@daily")
+    run("--auto-backup", exit_code=1)
+    reason, details = scheduler.notifications()
+    # The cause, because clicking the notification can't open the log
+    assert "auto-backups" in reason
+    assert "ERROR" not in reason
+    assert details.startswith("Details: shallow-backup --show-logs")
+    assert read_last_run().exit_code == 1
+    # Even if it's a crash
+    monkeypatch.setattr(main, "safe_create_config", lambda: 1 / 0)
+    run("--auto-backup", exit_code=1)
+    assert "ZeroDivisionError: division by zero" in scheduler.notifications()[2]
+
+
+def test_failure_reason(monkeypatch):
+    monkeypatch.setattr(auto_backup, "printed_errors", [])
+    assert failure_reason(None) == "Unknown error"
+    auto_backup.printed_errors += ["ERROR: First\nMore", "Second"]
+    assert failure_reason(None) == "First"
+    auto_backup.printed_errors.insert(0, "WARNING: Not the reason")
+    assert failure_reason(None) == "First"
+    assert failure_reason("OSError: disk full") == "OSError: disk full"
+    assert len(failure_reason("long" * 100)) == 120
 
 
 # Backup
@@ -410,6 +543,13 @@ def test_backs_up_without_asking(backup):
     assert git(backup.dotfiles_repo, "rev-list", "--count", "HEAD") == commits
 
 
+def test_nothing_to_back_up_is_a_success(backup, scheduler, monkeypatch):
+    monkeypatch.setenv(SCHEDULE_VARIABLE, "@daily")
+    assert "No changes to commit" in run("--auto-backup")
+    assert read_last_run().exit_code == 0
+    assert scheduler.notifications() == []
+
+
 def test_only_pushes_if_configured(backup):
     configure(backup, **{"auto-backups": {}})
     (backup.home / ".zshrc").write_text("2")
@@ -429,6 +569,28 @@ def test_failed_push_is_retried(backup):
     offline.rename(remote)
     run("--auto-backup")
     assert pushed(backup) == "3"
+
+
+def test_scheduled_backup_waits_until_the_computer_is_online(
+    backup, scheduler, monkeypatch
+):
+    monkeypatch.setenv(SCHEDULE_VARIABLE, "@daily")
+    remote = backup.root / f"{backup.dotfiles_repo.name}.git"
+    offline = remote.rename(backup.root / "offline")
+    (backup.home / ".zshrc").write_text("2")
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) == 2:
+            offline.rename(remote)
+
+    monkeypatch.setattr("shallow_backup.git_wrapper.time.sleep", sleep)
+    run("--auto-backup")
+    assert len(waits) == 2
+    assert pushed(backup) == "2"
+    assert scheduler.notifications() == []
+    assert read_last_run().exit_code == 0
 
 
 def test_failed_commit(backup):
@@ -506,7 +668,7 @@ def test_not_configured(backup):
     del config["auto-backups"]
     backup.config_path.write_text(json.dumps(config))
     (backup.home / ".zshrc").write_text("2")
-    assert "--update-schedule" in run("--auto-backup", exit_code=1)
+    assert "--auto-backup-off" in run("--auto-backup", exit_code=1)
     assert (backup.dotfiles / ".zshrc").read_text() == "1"
 
 
@@ -515,3 +677,58 @@ def test_first_backup_has_to_be_made_by_the_user(sandbox, answer):
     configure(sandbox, **{"auto-backups": {}})
     assert "first one yourself" in run("--auto-backup", exit_code=1)
     assert list(sandbox.backup.iterdir()) == []
+
+
+def test_hung_push_is_stopped(backup, scheduler, monkeypatch):
+    monkeypatch.setenv(SCHEDULE_VARIABLE, "@daily")
+    monkeypatch.setenv("GIT_SSH_COMMAND", "/bin/sleep 20;")
+    monkeypatch.setattr("shallow_backup.git_wrapper.REMOTE_TIMEOUT_SECONDS", 0)
+    monkeypatch.setattr(auto_backup, "RUN_LIMIT_SECONDS", 4)
+    for repo in {backup.dotfiles_repo, backup.backup}:
+        if (repo / ".git").exists():
+            git(repo, "remote", "set-url", "origin", "ssh://git@example.invalid/x")
+    (backup.home / ".zshrc").write_text("2")
+    started = time.monotonic()
+    assert "Pushing" in run("--auto-backup", exit_code=1)
+    assert time.monotonic() - started < 15
+    assert "took over 15 minutes" in scheduler.notifications()[0]
+    assert read_last_run().exit_code == 1
+
+
+def test_run_that_ends_early_is_a_failure(backup, scheduler, monkeypatch):
+    monkeypatch.setenv(SCHEDULE_VARIABLE, "@daily")
+    monkeypatch.setattr(main, "check_insecure_config_permissions", sys.exit)
+    run("--auto-backup", exit_code=1)
+    assert read_last_run().exit_code == 1
+    assert scheduler.notifications()
+
+
+def test_old_config_is_a_failure(backup):
+    config = backup.read_config()
+    del config["lowest_supported_version"]
+    backup.config_path.write_text(json.dumps(config))
+    run("--auto-backup", exit_code=1)
+    assert read_last_run().exit_code == 1
+
+
+def test_dry_run_does_not_trim_the_log(backup):
+    log_path().parent.mkdir(parents=True, exist_ok=True)
+    log_path().write_text("x\n" * MAX_LOG_SIZE)
+    run("--auto-backup", "--dry-run")
+    assert log_path().stat().st_size == 2 * MAX_LOG_SIZE
+
+
+@pytest.mark.parametrize("name", ["dotfiles", "packages", "fonts", "configs"])
+def test_backup_with_the_name_of_a_section(sandbox, answer, name):
+    """Other backups ask to erase it."""
+    for tool in ("trufflehog", "pre-commit"):
+        sandbox.stub(tool)
+    path = sandbox.root / name
+    (path / "dotfiles").mkdir(parents=True)
+    git(path, "init", "-q", "-b", "main")
+    git(path, "commit", "-q", "--allow-empty", "-m", "first")
+    (path / "mine").write_text("mine")
+    configure(sandbox, backup_path=str(path), **{"auto-backups": {}})
+    answer()
+    run("--auto-backup")
+    assert (path / "mine").read_text() == "mine"
