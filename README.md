@@ -278,7 +278,7 @@ An automatic backup includes everything that `--backup-all` does. It commits wit
 - It doesn't back up if you pulled changes from another computer without installing them, because that would undo them. Use `--sync-dots` instead of `git pull`.
 - Pushing has to work without a password or passphrase. Only the `ssh-agent` that comes with macOS is available, not one that your shell starts.
 - If your commits are signed, signing has to work without a passphrase too.
-- The output is added to `$XDG_STATE_HOME/shallow-backup/auto-backup.log`, or `~/.local/state/shallow-backup/auto-backup.log`. Once it's bigger than 1 MB, only the newest half is kept. If a scheduled backup fails, you get a notification with the reason. For the details, run `$ shallow-backup --show-logs`, which opens the logs in your `$PAGER`. To check a backup yourself, run `$ shallow-backup --auto-backup`.
+- If a scheduled backup fails, you get a notification with the reason. To see the full log, run `$ shallow-backup --show-logs`.
 
 #### Combine this computer's dotfiles with your repo
 
