@@ -15,3 +15,4 @@ dist
 .pyre
 .venv
 .ruff_cache
+.claude/settings.local.json
